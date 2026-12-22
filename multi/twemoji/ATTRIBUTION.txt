@@ -1,0 +1,12 @@
+Twemoji graphics by Twitter, Inc. and other contributors.
+chick-shell.svg isolates the front eggshell path from 1f423.svg for animation.
+plain-pumpkin.svg uses the orange body and stem of 1f383.svg without the face.
+jar-2600.svg combines the recolored Emoji Lab rain bottle with the Twemoji sun (2600.svg).
+Source: https://github.com/jdecked/twemoji/tree/v17.0.2/assets/svg
+Revision: 388f518b756404152f128a3539f5e7f9a6f1ebd6
+License: Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+Weather bottle variants (jar-*.svg) from Emoji Lab, adapted there from Twemoji 14.0.2 by Twitter and contributors, CC BY 4.0. Source https://github.com/twitter/twemoji
+The codepoint-named SVGs are unmodified upstream artwork. Additional legacy SVGs are for previously saved posters.
+Gameplay composites use these graphics with motion, closed eyelids, a rocket mount or an extended flower stem.
+rod-body.svg uses the rod and reel layers from Twemoji 1f3a3, with the fish and line removed.

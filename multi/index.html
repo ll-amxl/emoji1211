@@ -1,0 +1,340 @@
+<!doctype html>
+<html lang="zh-CN"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Emoji 反应容器</title>
+<style>
+* { box-sizing: border-box; }
+body {
+  margin: 0; min-height: 100dvh; display: grid; place-items: center;
+  background: #f8f6f0;
+}
+main {
+  width: min(96vw, 54dvh); aspect-ratio: 9 / 16; container-type: inline-size;
+  display: flex; flex-direction: column; padding: min(3.4vw, 1.92dvh);
+  background: #ede8dc; border: 1px solid #dcd6c8; border-radius: min(8vw, 4.5dvh);
+  box-shadow: inset 0 1px 1px #fff, 0 12px 32px #65563d12;
+}
+section {
+  position: relative;
+  flex: 1; min-height: 0; overflow: hidden; background: white;
+  border: 1px solid #ded9cd; border-radius: 5.2cqw;
+}
+canvas { display: block; width: 100%; height: 100%; }
+.reaction-feed { position: absolute; top: 4%; left: 50%; transform: translateX(-50%); pointer-events: none; }
+.reaction-note { position: relative; width: 22cqw; height: 11cqw; border: 1px solid #ded7c8; border-radius: 7cqw;
+  background: #faf7eeef; box-shadow: 0 3px 12px #594a3017; animation: note-life 1.65s both; }
+.reaction-note img { position: absolute; width: 7cqw; height: 7cqw; top: 50%; left: 50%; }
+.reaction-note img:nth-child(-n+2) { animation: note-merge 1.65s both; }
+.reaction-note img:first-child { --from: -110%; }
+.reaction-note img:nth-child(2) { --from: 10%; }
+.reaction-note img:last-child { animation: note-result 1.65s both; }
+@keyframes note-life { 0%,100% { opacity: 0; } 10%,85% { opacity: 1; } }
+@keyframes note-merge {
+  0%,28% { opacity: 1; transform: translate(var(--from),-50%); }
+  48%,100% { opacity: 0; transform: translate(-50%,-50%) scale(.45); }
+}
+@keyframes note-result {
+  0%,40% { opacity: 0; transform: translate(-50%,-50%) scale(.55); }
+  58% { opacity: 1; transform: translate(-50%,-50%) scale(1.18); }
+  72%,100% { opacity: 1; transform: translate(-50%,-50%); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .reaction-note img:nth-child(-n+2) { display: none; }
+  .reaction-note img:last-child { animation: none; transform: translate(-50%,-50%); }
+}
+nav { display: grid; grid-template-columns: repeat(4, 1fr); gap: 2.4cqw; margin: 3.6cqw 0 .6cqw; }
+button {
+  display: grid; place-items: center; aspect-ratio: 1; padding: 0;
+  background: #faf7ee; border: 1px solid #d9d2c3; border-radius: 4.2cqw;
+  box-shadow: 0 .6cqw 0 #d4cdbd, inset 0 1px 0 #fff;
+  cursor: pointer; touch-action: manipulation;
+}
+button:active { transform: translateY(.5cqw); box-shadow: none; }
+button:focus-visible { outline: 2px solid #74664c; outline-offset: 2px; }
+button img { width: 58%; pointer-events: none; }
+output { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.atlas-trigger, .atlas-close {
+  width: 44px; border-radius: 15px; color: #665c49;
+  box-shadow: 0 2px 5px #52452e16;
+}
+.atlas-trigger { position: fixed; top: max(12px, env(safe-area-inset-top)); right: max(12px, env(safe-area-inset-right)); }
+.atlas-trigger svg, .atlas-close svg { width: 23px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linejoin: round; stroke-linecap: round; }
+dialog {
+  width: min(430px, 92vw); max-height: 82dvh; padding: 0; overflow: hidden;
+  border: 1px solid #d9d2c3; border-radius: 26px; background: #f8f6ef; color: #504938;
+  font-family: system-ui, sans-serif; box-shadow: 0 18px 65px #41392330;
+}
+dialog[open] { display: flex; flex-direction: column; }
+dialog::backdrop { background: #49423248; backdrop-filter: blur(3px); }
+.atlas-head { display: flex; align-items: center; justify-content: flex-end; padding: 10px 16px; }
+.atlas-modes { margin-right:auto; display:flex; background:#ebe6da; border-radius:15px; padding:3px; gap:2px; }
+.atlas-modes button { width:49px; height:36px; border-radius:12px; background:none; color:#928875; border:0; box-shadow:none; }
+.atlas-modes button[aria-pressed=true] { background:#fffefa; color:#544831; box-shadow:0 1px 4px #57432d20; }
+.atlas-modes svg { width:23px; fill:none; stroke:currentColor; stroke-width:1.7; stroke-linecap:round; stroke-linejoin:round; }
+#atlas.by-emoji { width:min(940px,95vw); height:min(720px,88dvh); max-height:92dvh; }
+.emoji-browser { min-height:0; flex:1; display:grid; grid-template-columns:1.25fr 1fr; padding:0 16px 16px; gap:14px; }
+.emoji-grid { overflow:auto; overscroll-behavior:contain; padding:4px; }
+.emoji-category { display:grid; grid-template-columns:repeat(auto-fill,minmax(49px,1fr)); gap:6px; }
+.emoji-category + .emoji-category { margin-top:12px; padding-top:12px; border-top:1px solid #ded7c8; }
+.emoji-grid button { width:100%; border-radius:25%; box-shadow:none; border:1px solid #e8e2d6; background:#fffefa; position:relative; }
+.emoji-grid img { width:68%; aspect-ratio:1; object-fit:contain; }
+.emoji-grid .viewing { background:#ffedbd; border-color:#cfa551; }
+.emoji-grid [aria-pressed=true]::after { content:""; position:absolute; right:6%; top:6%; width:14%; aspect-ratio:1; background:#ad7229; border-radius:50%; box-shadow:0 0 0 2px #fffefa; }
+.emoji-detail { min-height:0; min-width:0; display:flex; flex-direction:column; background:#eee9de; border-radius:20px; }
+.emoji-focus { width:52px; height:52px; margin:12px auto; object-fit:contain; }
+.emoji-detail .atlas-list { padding:0 9px 6px; }
+.emoji-detail .formula, .emoji-detail .face-toggle .formula { gap:clamp(4px,1vw,12px); }
+.emoji-detail .formula img { width:clamp(23px,3.6vw,34px); }
+.emoji-detail img.match { filter:drop-shadow(0 2px 3px #dca53290); }
+@media(max-width:740px){
+  .emoji-browser { grid-template-columns:1fr; grid-template-rows:46% 1fr; gap:8px; padding:0 9px 9px; }
+  .emoji-category { grid-template-columns:repeat(auto-fill,minmax(40px,1fr)); gap:4px; }
+  .emoji-focus { width:34px; height:34px; margin:6px auto; }
+  .emoji-detail .formula img { width:clamp(22px,7vw,30px); }
+}
+.atlas-list { list-style: none; overflow-y: auto; overscroll-behavior: contain; margin: 0; padding: 0 16px 16px; }
+.atlas-list li { display: flex; align-items: center; justify-content: center; gap: 6px; margin-bottom: 6px;
+  padding: 10px 12px; border: 1px solid #e5dfd2; border-radius: 15px; background: #fffefa; font-size: 14px; }
+.formula { display: inline-flex; align-items: center; gap: clamp(10px,3vw,24px); color: #928875; }
+.formula img { width: clamp(25px,7vw,36px); aspect-ratio: 1; object-fit: contain; }
+.formula svg { width: 17px; height: 17px; }
+.formula svg:last-child { width: 30px; height: 30px; }
+.guide-orbit { width:42px; height:42px; display:grid; place-items:center; position:relative; border:1px dashed #b2a795; border-radius:50%; }
+.guide-orbit img:first-child { width:23px; }
+.guide-orbit img:last-child { position:absolute; top:-6px; width:15px; transform-origin:50% 26px; }
+@media(prefers-reduced-motion:no-preference){ .guide-orbit img:last-child { animation:orbit-guide 3s linear infinite; } }
+@keyframes orbit-guide { to { transform:rotate(360deg); } }
+.atlas-list li:has(.face-toggle) { flex-direction:column; padding:0; gap:0; }
+.face-toggle { position:relative; width:100%; aspect-ratio:auto; background:transparent; border:none; box-shadow:none; border-radius:14px; padding:10px 24px; }
+.face-toggle:is(:hover,[aria-expanded=true]) { background:#f7f3e9; }
+.face-toggle > svg { position:absolute; right:9px; width:16px; color:#93856b; transition:transform .18s; }
+.face-toggle[aria-expanded=true] > svg { transform:rotate(180deg); }
+.face-toggle .formula { gap:clamp(6px,2.5vw,19px); }
+.face-stack { display:flex; align-items:center; }
+.face-stack img { width:clamp(21px,6vw,30px); border-radius:50%; outline:2px solid #fffefa; }
+.face-stack img+img { margin-left:clamp(-14px,-2.7vw,-9px); }
+.face-options { display:flex; flex-wrap:wrap; justify-content:center; gap:8px; padding:12px 16px; }
+.face-options img { width:clamp(24px,6vw,32px); aspect-ratio:1; }
+.station { position: relative; }
+.station main { width: min(calc(100vw - 168px), 54dvh); }
+.bin { position: absolute; right: calc(100% + 16px); bottom: 13%;
+  display: grid; place-items: center; width: 64px; aspect-ratio: 1; border-radius: 18px;
+  background: #eee9dd; color: #786e5a; border: 1px solid #d9d2c3; }
+.bin.ready { background: #f4d8c9; border-color: #bf7656; color: #914c31; }
+.bin svg, .clear-trigger svg { width: 24px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.bin svg { width: 32px; }
+.bin.ready .lid { transform: translateY(-3px) rotate(-8deg); transform-origin: center; }
+.clear-trigger { position: fixed; top: max(12px, env(safe-area-inset-top)); right: calc(max(12px, env(safe-area-inset-right)) + 52px);
+  width: 44px; border-radius: 15px; color: #665c49; box-shadow: 0 2px 5px #52452e16; }
+.discard-preview { position: fixed; pointer-events: none; transform: translate(-50%, -50%); opacity: .85; }
+.discard-preview.tipping { transform: translate(-95%,-145%) rotate(112deg); transition: transform .2s ease-out; }
+.bin.pouring { background:#d5f2ff; color:#3482ad; border-color:#72bede; }
+.bin.pouring::after { content:""; position:absolute; bottom:60%; width:5px; height:60%; border-radius:6px;
+  background:repeating-linear-gradient(#4db5ed 0 9px,#a7eaff 9px 14px); animation:dump-water .16s linear infinite; }
+@keyframes dump-water { to { background-position:0 14px; } }
+@media (max-aspect-ratio: 3/4) {
+  .station { margin: 60px 4px 0 76px; }
+  .station main { width: min(calc(100vw - 84px), calc((100dvh - 68px) * .5625)); }
+  .bin { width: 60px; right: calc(100% + 12px); }
+}
+.mode-screen {
+  width: min(96vw, 94dvh, 780px); aspect-ratio: auto; padding: 0;
+  background: transparent; border: 0; border-radius: 0; box-shadow: none;
+  font-family: system-ui, sans-serif; color: #514938;
+}
+.mode-options { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 12cqw; }
+.mode-options button { display: grid; gap: 3cqw; width: 100%; aspect-ratio: auto; padding: 0;
+  border: 0; background: transparent; box-shadow: none; color: inherit; font: 650 4cqw system-ui, sans-serif; }
+.mode-options button:disabled { opacity: .55; cursor: default; }
+.mini-machine {
+  width: 100%; aspect-ratio: 9/16; padding: 3.5%; display: flex; flex-direction: column;
+  border-radius: 3.6cqw; background: #ede8dc; box-shadow: inset 0 1px 1px white, 0 5px 14px #65563d14;
+}
+.mini-chamber { flex: 1; display: grid; place-items: center; border-radius: 2.4cqw; background: white; }
+.mini-chamber svg { width: 38%; }
+.random-mode .mini-chamber { position: relative; overflow: hidden; }
+.random-mode .mini-chamber canvas {
+  position: absolute; inset: 0; pointer-events: none;
+  filter: blur(clamp(.8px, .25cqw, 1.6px));
+}
+.random-mode .mini-chamber svg { z-index: 1; pointer-events: auto; }
+.transition-source .mini-machine, .station main { view-transition-name: random-container; }
+::view-transition-group(random-container) { animation-duration: .58s; animation-timing-function: cubic-bezier(.32,.02,.16,1); }
+::view-transition-old(random-container), ::view-transition-new(random-container) { height: 100%; width: 100%; }
+.mode-back { position: fixed; top: max(12px,env(safe-area-inset-top)); left: max(12px,env(safe-area-inset-left));
+  width: 44px; border-radius: 15px; color: #665c49; box-shadow: 0 2px 5px #52452e16; }
+.mode-back svg { width: 22px; }
+.game-screen { display: contents; }
+[hidden] { display: none !important; }
+.pause-trigger { left: calc(max(12px,env(safe-area-inset-left)) + 52px); }
+#pause-panel { border: 0; padding: 0; background: transparent; box-shadow: none; width: fit-content; overflow: visible; }
+#pause-panel::backdrop { background: #352f284a; backdrop-filter: blur(3px); animation: pause-shade .28s ease-out; }
+@keyframes pause-shade { from { background: transparent; backdrop-filter: blur(0); } }
+#resume { width: clamp(66px, 10vmin, 90px); border-radius: 28%; color: #665537; box-shadow: 0 8px 26px #332b2030; }
+#resume svg { width: 42%; }
+.station main {
+  width: min(calc(100vw - 168px), calc(160dvh - 96px), 1240px);
+  aspect-ratio: 16/9; padding: min(1.6vw,2.5dvh); border-radius: min(3vw,5dvh);
+}
+.station section { border-radius: 2.2cqw; }
+.galaxy-close { position:absolute; top:3%; right:1.5%; width:clamp(32px,5.2cqw,54px); border-radius:32%; background:#231c4aba; border:1px solid #ffffff80; box-shadow:0 2px 8px #1c103a33; }
+.galaxy-close img { width:72%; }
+.galaxy-close svg { position:absolute; right:-6%; top:-6%; width:44%; border-radius:50%; background:#fff9ed; stroke:#483669; stroke-width:2.6; stroke-linecap:round; }
+.galaxy-close:hover { background:#503985; border-color:white; }
+.tray-row { display:flex; align-items:center; justify-content:center; gap:2cqw; margin:1.2cqw 0 0; }
+.station nav { width: 48%; margin: 0; gap: 1cqw; grid-template-columns: repeat(6,1fr); }
+.refresh-slots { width: clamp(26px,5cqw,48px); border-radius: 30%; color:#665c49; box-shadow:0 .25cqw #d4cdbd; }
+.refresh-slots svg { width: 54%; }
+.regular-play .refresh-slots { display:none; }
+.station.regular-play nav { width: 40%; grid-template-columns: repeat(5,1fr); }
+.station.regular-play nav:has(button:nth-child(6):not([hidden])) { width: 48%; grid-template-columns: repeat(6,1fr); }
+.station.regular-play nav:has(button:nth-child(7):not([hidden])) { width: 56%; grid-template-columns: repeat(7,1fr); }
+.station.regular-play nav:has(button:nth-child(8):not([hidden])) { width: 64%; grid-template-columns: repeat(8,1fr); }
+.station.regular-play nav:has(button:nth-child(9):not([hidden])) { width: 72%; grid-template-columns: repeat(9,1fr); }
+.station.regular-play nav:has(button:nth-child(10):not([hidden])) { width: 80%; grid-template-columns: repeat(10,1fr); }
+.station.regular-play nav:has(button:nth-child(11):not([hidden])) { width: 88%; grid-template-columns: repeat(11,1fr); }
+.station nav button, .choices button { border-radius: 1.5cqw; box-shadow: 0 .26cqw #d4cdbd; }
+.choices { position:absolute; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:1.45cqw; padding-bottom:9cqw; }
+.choice-row { display:flex; gap:1.45cqw; }
+.choice-row button { width:9cqw; background:#ede6d7; border-color:#d5cbb6; transition:background .16s,transform .16s; }
+.choice-row button:is(:hover,:focus-visible) { background:#e2d6bc; transform:translateY(-.3cqw); }
+.choice-row button[aria-pressed=true] { background:#fff0bc; border-color:#d39c3a; box-shadow:0 0 0 .23cqw #dfa841,0 .38cqw #c99742; }
+.choice-row button:disabled { opacity:.5; }
+.mix-controls { display:none; align-items:center; gap:1cqw; }
+.selecting .mix-controls { display:flex; }
+.mix-controls span { display:flex; gap:.75cqw; }
+.mix-controls i { display:grid; place-items:center; width:5cqw; aspect-ratio:1; border:1px dashed #c5b99e; border-radius:30%; }
+.mix-controls i:has(img) { background:#fffdfa; border-style:solid; }
+.mix-controls img { width:68%; }
+.mix-controls button { width:6.8cqw; background:#ffda76; border-radius:30%; box-shadow:0 .3cqw #cf9e44; }
+.mix-controls button:disabled { opacity:.4; cursor:default; }
+.mix-controls svg { width:48%; fill:#78521f; }
+.module-preview { position:absolute; bottom:3%; left:5%; width:90%; display:grid; justify-content:center; gap:.52cqw; pointer-events:none; }
+.module-preview div { display:flex; align-items:center; justify-content:center; gap:.65cqw; }
+.module-preview img { width:3.25cqw; height:3.25cqw; }
+.module-preview div:has(img:nth-child(22)) img { width:2.5cqw; height:2.5cqw; }
+.module-preview div:has(img:nth-child(29)) { gap:.42cqw; }
+.module-preview div:has(img:nth-child(29)) img { width:2.25cqw; height:2.25cqw; }
+.module-preview:not([hidden]) { animation:preview-in .15s ease-out; }
+@keyframes preview-in { from { opacity:0; transform:translateY(.45cqw); } }
+@media(prefers-reduced-motion:reduce){ .module-preview:not([hidden]) { animation:none; } }
+.module-preview svg { width:1.8cqw; height:1.8cqw; color:#93856b; margin-right:.4cqw; }
+.module-preview div:last-child { border-top:1px solid #eee7d9; padding-top:.52cqw; }
+.station.lab-play nav button:is(:first-child,:nth-last-child(1 of :not([hidden]))) img { width:42%; opacity:.68; }
+.station.lab-play nav button:is(:first-child,:nth-last-child(1 of :not([hidden]))) { background:#eee8d9; }
+.lab-pages { display:none; }
+.lab-play .lab-pages { display:flex; justify-content:center; gap:.5cqw; margin-top:.65cqw; }
+.lab-pages i { background:#d9d1bf; width:.55cqw; height:.55cqw; border-radius:1cqw; }
+.lab-pages i.active { width:1.6cqw; background:#817863; }
+.choices button:disabled { background: #f4f2ed; border: 1px dashed #d7d2c7; cursor: default; box-shadow: none; }
+.choices button { min-width: 0; align-self: start; aspect-ratio: 1; }
+.choices img { aspect-ratio: 1; object-fit: contain; }
+.station.regular-transition :is(.choices, nav) { opacity: 0; pointer-events: none; }
+.selecting nav { display:none; }
+.reserve-trigger { display:none; width:7.2cqw; border-radius:1.7cqw; color:#75684e; background:#ede6d7; box-shadow:0 .26cqw #d4cdbd; }
+.regular-play.selecting .reserve-trigger { display:grid; }
+.reserve-trigger:hover { background:#e2d6bc; }
+.reserve-trigger svg { width:52%; }
+#reserve .atlas-head { justify-content:space-between; padding-left:24px; }
+#reserve .atlas-head > svg { width:25px; color:#95866c; }
+.reserve-list { display:grid; grid-template-columns:repeat(5,1fr); gap:clamp(5px,1.6vw,10px); margin:0; padding:0 16px 18px; list-style:none; overflow-y:auto; overscroll-behavior:contain; }
+.reserve-list li { display:grid; place-items:center; aspect-ratio:1; border-radius:22%; background:#fffefa; border:1px solid #e5dfd2; }
+.reserve-list img { width:70%; aspect-ratio:1; object-fit:contain; transition:transform .16s; }
+.reserve-list li:hover img { transform:scale(1.13); }
+.reaction-note { scale: .68; transform-origin: top center; }
+@media(max-width:700px) {
+  .station { margin: 48px 6px 0 56px; }
+  .station main { width: min(calc(100vw - 70px), calc(160dvh - 96px)); }
+  .bin { width: 44px; right: calc(100% + 6px); }
+}
+</style></head>
+<body>
+<main class="mode-screen" aria-label="模式选择">
+  <div class="mode-options">
+    <button class="regular-mode" aria-label="常规模式">
+      <span class="mini-machine"><span class="mini-chamber"><svg aria-hidden="true" viewBox="0 0 48 48" fill="currentColor"><rect x="4" y="4" width="17" height="17" rx="5"/><rect x="27" y="4" width="17" height="17" rx="5"/><rect x="4" y="27" width="17" height="17" rx="5"/><rect x="27" y="27" width="17" height="17" rx="5"/></svg></span></span>
+    </button>
+    <button class="random-mode" aria-label="随机模式，单击进入，双击刷新；键盘空格刷新，回车进入" title="单击进入 · 双击刷新">
+      <span class="mini-machine"><span class="mini-chamber"><svg aria-hidden="true" viewBox="0 0 48 48"><g transform="rotate(10 24 24)"><rect x="5" y="5" width="38" height="38" rx="9" fill="#d8ad65"/><g fill="#fffaf0"><circle cx="15" cy="15" r="3.5"/><circle cx="33" cy="15" r="3.5"/><circle cx="24" cy="24" r="3.5"/><circle cx="15" cy="33" r="3.5"/><circle cx="33" cy="33" r="3.5"/></g></g></svg></span></span>
+    </button>
+  </div>
+</main>
+<div class="game-screen" hidden>
+<button class="mode-back" aria-label="返回模式选择" title="返回模式选择"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m10 5-7 7 7 7M4 12h17"/></svg></button>
+<button class="mode-back pause-trigger" aria-label="暂停" title="暂停"><svg aria-hidden="true" viewBox="0 0 24 24" fill="currentColor"><rect x="5" y="4" width="5" height="16" rx="2"/><rect x="14" y="4" width="5" height="16" rx="2"/></svg></button>
+<dialog id="pause-panel" aria-label="游戏已暂停"><button id="resume" aria-label="继续播放" autofocus><svg aria-hidden="true" viewBox="0 0 24 24"><path fill="currentColor" d="M6 4a1 1 0 0 1 1.5-.86l14 8a1 1 0 0 1 0 1.72l-14 8A1 1 0 0 1 6 20Z"/></svg></button></dialog>
+<div class="station">
+<div class="bin" role="img" aria-label="拖到此处丢弃单个表情" title="拖到此处丢弃单个表情">
+  <svg viewBox="0 0 24 24" aria-hidden="true"><path class="lid" d="M4 6h16M9 6V3h6v3"/><path d="m6 9 1 12h10l1-12M10 10v7m4-7v7"/></svg>
+</div>
+<main>
+  <section><canvas width="1920" height="860" aria-label="Emoji 碰撞反应区"></canvas><div class="reaction-feed" aria-hidden="true"></div>
+    <button class="galaxy-close" aria-label="关闭银河环境" title="关闭银河环境" hidden><img src="twemoji/1f30c.svg" alt=""><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M6 6l8 8m0-8-8 8"/></svg></button>
+    <div class="choices" role="group" aria-label="选择一至三个模组" hidden>
+      <div class="choice-row">
+      <button id="choose" aria-label="选择小鸡"><img src="twemoji/1f425.svg" alt=""></button>
+      <button id="choose-dish" aria-label="选择卫星天线"><img src="twemoji/1f4e1.svg" alt=""></button>
+      <button id="choose-hydro" aria-label="选择水文模组"><img src="twemoji/1f4a7.svg" alt=""></button>
+      <button id="choose-weather" aria-label="选择天气瓶"><img src="twemoji/1fad9.svg" alt=""></button>
+      <button id="choose-ghost" aria-label="选择鬼魂"><img src="twemoji/1f47b.svg" alt=""></button>
+      <button id="choose-money" aria-label="选择钱袋"><img src="twemoji/1f4b0.svg" alt=""></button>
+      </div>
+      <div class="choice-row" id="lab-choices"></div>
+      <div class="module-preview" role="status" hidden></div>
+    </div>
+  </section>
+  <div class="tray-row"><nav aria-label="投放表情"></nav>
+    <div class="mix-controls"><span aria-hidden="true"></span>
+      <button disabled aria-label="开始游玩" title="选择一至三个模组后开始"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4Q5 1 8 2.5L21 10.5Q23 12 21 13.5L8 21.5Q5 23 5 20Z"/></svg></button>
+    </div>
+    <button class="reserve-trigger" aria-label="打开备选表情图鉴" title="备选表情图鉴" aria-haspopup="dialog" aria-controls="reserve">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true">
+        <rect x="2" y="4" width="20" height="5" rx="1.6"/><path d="M4 9v9q0 2 2 2h12q2 0 2-2V9M9 13h6"/>
+      </svg>
+    </button>
+    <button class="refresh-slots" aria-label="刷新全部投放按钮" aria-keyshortcuts="R" title="刷新全部投放按钮（R）"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 10a8 8 0 0 0-14-4L3 9m0-5v5h5M4 14a8 8 0 0 0 14 4l3-3m0 5v-5h-5"/></svg></button>
+  </div>
+  <div class="lab-pages" aria-hidden="true"></div>
+  <output aria-live="polite"></output>
+</main>
+</div>
+<img class="discard-preview" hidden alt="">
+<button class="clear-trigger" aria-label="清空容器" title="清空容器">
+  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 13 9-10 8 7-9 10H9l-5-4zM8 9l8 7M12 20h9"/></svg>
+</button>
+<button class="atlas-trigger" aria-label="打开反应图鉴" aria-haspopup="dialog" aria-controls="atlas">
+  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6C9 4 5 4 2 5v14c3-1 7-1 10 1 3-2 7-2 10-1V5c-3-1-7-1-10 1Zm0 0v14"/></svg>
+</button>
+<dialog id="reserve" aria-label="备选表情图鉴">
+  <header class="atlas-head">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true">
+        <rect x="2" y="4" width="20" height="5" rx="1.6"/><path d="M4 9v9q0 2 2 2h12q2 0 2-2V9M9 13h6"/>
+      </svg>
+    <button class="atlas-close" aria-label="关闭备选图鉴" autofocus><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
+  </header>
+  <ul class="reserve-list" aria-label="未使用的表情" tabindex="0"></ul>
+</dialog>
+<dialog id="atlas" aria-label="反应图鉴">
+  <header class="atlas-head">
+    <div class="atlas-modes" role="group" aria-label="图鉴模式">
+      <button id="recipe-mode" aria-label="按当前模式查看配方" title="当前模式配方" aria-pressed="true" aria-controls="recipes">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="4" cy="6" r="1.5"/><circle cx="4" cy="12" r="1.5"/><circle cx="4" cy="18" r="1.5"/><path d="M10 6h11M10 12h11M10 18h11"/></svg>
+      </button>
+      <button id="emoji-mode" aria-label="按单个表情查看全部模组反应" title="单个表情 · 全部模组" aria-pressed="false" aria-controls="emoji-browser">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/></svg>
+      </button>
+    </div>
+    <button class="atlas-close" aria-label="关闭图鉴" autofocus><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
+  </header>
+  <ul id="recipes" class="atlas-list" aria-label="当前模式反应" tabindex="0"></ul>
+  <div id="emoji-browser" class="emoji-browser" hidden>
+    <div class="emoji-grid" role="group" aria-label="参与反应的表情"></div>
+    <div class="emoji-detail">
+      <img class="emoji-focus" alt="">
+      <ul class="atlas-list emoji-reactions" aria-label="相关反应" tabindex="0"></ul>
+    </div>
+  </div>
+</dialog>
+</div>
+<script src="matter.min.js"></script><script src="reaction-core.js?v=sleep-2"></script><script src="weather.js?v=tornado-1"></script><script src="lab.js?v=orbit-glow-1"></script><script src="play.js?v=tornado-1"></script>
+</body></html>
