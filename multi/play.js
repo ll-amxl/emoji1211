@@ -96,16 +96,22 @@ const world = {
     reactions.water.carried.delete(piece);
     pieces.delete(piece.body.id);
     Composite.remove(physics.world,piece.body);
+    refreshOceanSlot(piece.kind);
   },
   spawn(x,y,kind,radius=22) {
+    if(oceanAtLimit(kind))return null;
     if (pieces.size >= 55) world.remove([...pieces.values()].find(p=>p.kind!=='dish'));
+    if(angerStages.includes(kind) && hasLab(emotionGroup))radius=emotionSizes[kind];
     if (kind==='jar') radius=56;
+    if (kind==='🦈') radius=Math.max(radius,37);
     if (kind==='rod') radius=Math.max(radius,30);
     const body = Bodies.circle(x,y,radius,{restitution:.52,friction:.08});
     const piece = {body,kind,radius,cooldown:0};
     if (kind==='jar') piece.contents = [];
+    if (kind==='🦈') startSharkPass(piece);
     pieces.set(body.id,piece);
     Composite.add(physics.world,body);
+    refreshOceanSlot(kind);
     return piece;
   }
 };
@@ -114,7 +120,7 @@ const reactionFeed = document.querySelector('.reaction-feed');
 function announceReaction(rule, result) {
   const note = document.createElement('div');
   note.className = 'reaction-note';
-  for (const kind of [rule.actor, rule.ingredient, result]) {
+  for (const kind of [rule.actor,rule.ingredient,result]) {
     const icon = document.createElement('img');
     icon.src = art[kind].src;
     icon.alt = '';
@@ -161,10 +167,10 @@ function collide({pairs}) {
     if (hydro && (a.kind==='caterpillar' || b.kind==='caterpillar')) {
       const worm = a.kind==='caterpillar' ? a : b;
       const other = worm===a ? b : a;
-      if (worm.rod && other.kind==='fish') {
+      if (worm.rod && isSmallFish(other.kind)) {
         if (!hydro.ice?.solid && !other.meal && !other.reaction && other.body!==drag?.body && !(other.hookedUntil>physics.timing.timestamp)) {
           hookFish(worm.rod,other,physics.timing.timestamp);
-          if (!(other.meals>=2)) feedFish(other,worm,wormMeal);
+          if (!(other.meals>=2)) feedFish(other,worm,recipe||wormMeal);
           else world.remove(worm);
         }
         continue;
@@ -172,7 +178,7 @@ function collide({pairs}) {
     }
     // Portals, balloons and springboards still work on unguided drops.
     if (inLab() && labContact(a,b,recipe)) continue;
-    if (!guided && (pair.skipDropReaction || newest.freeFallUntil > physics.timing.timestamp)) {
+    if (!guided && recipe?.ingredient!=='💢' && (pair.skipDropReaction || newest.freeFallUntil > physics.timing.timestamp)) {
       // A resting pair stays quiet until separated, even after the initial fall ends.
       pair.skipDropReaction = true;
       continue;
@@ -181,6 +187,7 @@ function collide({pairs}) {
     if (hydro) {
       const rule=recipe;
       if (!rule || a.meal || b.meal) continue;
+      if(rule.effect==='hunt')continue;
       if (isFishMeal(rule)) {
         const fish = a.kind===rule.actor ? a : b;
         if (fish.meals>=2) continue;
@@ -266,13 +273,11 @@ const catchBag={...catchDollar,ingredient:'money',name:'钓起钱袋，长翅飞
 function weatherBlocked(rule){
   return regular && !hasTheme('weather') && rule?.weather && !(hasTheme('hydro') && rule.thermal);
 }
-const fishMeal = {actor:'fish',ingredient:'kelp',result:'fish',name:'鱼吃水草长大'};
-const wormMeal = {actor:'fish',ingredient:'caterpillar',result:'fish',name:'鱼吃虫子长大'};
 function isFishMeal(rule){
-  return rule===fishMeal || rule===wormMeal || rule?.effect==='kelpMeal';
+  return rule?.effect==='fishMeal';
 }
 function feedFish(fish,food,rule) {
-  fish.meal = {rule,elapsed:0,foodRadius:food.radius,
+  fish.meal = {rule,elapsed:0,foodRadius:food.radius,growth:isFishMeal(rule)?3:0,
     offset:Matter.Vector.sub(food.body.position,fish.body.position)};
   world.remove(food);
 }
@@ -294,16 +299,27 @@ function hydroRecipe(a,b,themeOnly=true) {
   return findRecipe(a,b);
 }
 let hydro = null;
+function updateOceanFlood(pool,now){
+  let count=0;
+  if(hasStandingWater()){
+    for(const piece of pieces.values()){
+      if(!oceanTrash.has(piece.kind) || (piece.body===drag?.body && !preview.hidden))continue;
+      const {x,y}=piece.body.position;
+      if(x>=0 && x<=width && y-piece.radius<height && y+piece.radius>=pool.surface(x))count++;
+    }
+  }
+  hydro.trashCount=count;
+  // Ignore brief contact loss at the waterline.
+  if(count>=5)hydro.floodUntil=now+180;
+  const rising=now<hydro.floodUntil;
+  hydro.floodProgress=Math.max(0,Math.min(1,hydro.floodProgress+step/(rising?700:-1100)));
+  hydro.flood=foodEase(hydro.floodProgress,0,1);
+}
 function waterline(pool,x,now) {
+  if(hydro?.flood===1)return 0;
   if(hydro?.ice?.solid)return hydro.ice.level;
-  const cell=(x-pool.left)/pool.width-.5;
-  const i=Math.floor(cell);
-  const left=pool.depth(Math.max(0,Math.min(pool.cells.length-1,i)));
-  const right=pool.depth(Math.max(0,Math.min(pool.cells.length-1,i+1)));
-  const level=pool.bottom-left-(right-left)*(cell-i);
-  if (!hydro || reducedMotion.matches) return level;
-  const depth = height-level;
-  const swell = 2.2*Math.sin(x*.016-now*.0019)+1.3*Math.sin(x*.029+now*.0026);
+  const level=pool.surface(x);
+  if (!hydro?.impacts.length || reducedMotion.matches || !pool.volume) return level;
   let ripple = 0;
   for (const hit of hydro.impacts) {
     const age = now-hit.time;
@@ -313,11 +329,28 @@ function waterline(pool,x,now) {
       ripple += hit.strength*Math.cos(phase*2.4)*Math.exp(-phase*phase*.65)*(1-age/1450)**2;
     }
   }
-  return Math.min(height,level-Math.min(1,depth/12)*swell-Math.max(-12,Math.min(18,ripple)));
+  return Math.min(height,level-Math.max(-12,Math.min(18,ripple))*Math.min(1,level/18));
+}
+function drawPoolWater(pool,now){
+  if(pool.volume<=0)return;
+  const flood=hydro?.flood||0;
+  const level=flood===1 ? 0 : hydro?.ice?.solid ? hydro.ice.level : pool.surface(0);
+  const tint=ctx.createLinearGradient(0,level,0,height);
+  tint.addColorStop(0,flood ? `rgba(${147-45*flood},${227-35*flood},${246-25*flood},${.612+.06*flood})` : '#93e3f69c');
+  tint.addColorStop(1,flood ? `rgba(${84-31*flood},${182-36*flood},${228-37*flood},${.69+.06*flood})` : '#54b6e4b0');
+  ctx.fillStyle=tint;
+  if(!hydro?.impacts.length || reducedMotion.matches || hydro.ice?.solid || flood===1){
+    ctx.fillRect(0,level,width,height-level);
+    return;
+  }
+  ctx.beginPath();ctx.moveTo(0,height);
+  for(let x=0;x<width;x+=4)ctx.lineTo(x,waterline(pool,x,now));
+  ctx.lineTo(width,waterline(pool,width,now));
+  ctx.lineTo(width,height);ctx.fill();
 }
 function dissolveDrop(piece,pool,now,surface) {
   const {x} = piece.body.position;
-  hydro.target = Math.min(pool.capacity,hydro.target+pool.capacity/10);
+  hydro.target = Math.min(hydro.capacity,hydro.target+hydro.capacity/10);
   hydro.drainAt = now+60000;
   hydro.impacts.push({x,time:now,strength:Math.min(20,piece.radius*.75)});
   // Seed the impact column so even the first drop can throw a splash.
@@ -372,21 +405,33 @@ function updateHydrology(now) {
     } else if (piece.meal) {
       piece.meal.elapsed += step;
       if (piece.meal.elapsed>=380) {
-        const scale = (piece.radius+3)/piece.radius;
-        modules['physics/resizeBody'].resizeBody(piece.body,scale,scale);
-        piece.radius+=3;
-        piece.meals=(piece.meals || 0)+1;
+        const growth=piece.meal.growth;
+        if(growth){
+          const scale = (piece.radius+growth)/piece.radius;
+          modules['physics/resizeBody'].resizeBody(piece.body,scale,scale);
+          piece.radius+=growth;
+          piece.meals=(piece.meals || 0)+1;
+        }
         announceReaction(piece.meal.rule,piece.kind);
         delete piece.meal;
       }
     }
   }
-  if (frozen && Number.isFinite(hydro.drainAt))hydro.drainAt+=step;
-  if (!frozen && now>=hydro.drainAt) hydro.target = Math.max(0,hydro.target-pool.capacity*step/90000);
+  const previousFlood=hydro.flood;
+  if(hasLab(3) && !frozen)updateOceanFlood(pool,now);
+  if (frozen || hydro.flood>0) hydro.drainAt+=step;
+  else if (now>=hydro.drainAt) hydro.target = Math.max(0,hydro.target-hydro.capacity*step/90000);
+  // Only the surge may exceed the normal water limit. Cleanup leaves the original water.
+  const target=hydro.target+(pool.capacity-hydro.target)*hydro.flood;
   // Airborne splash particles still count toward the same reservoir.
-  const delta = hydro.target-pool.volume-Math.max(0,pool.incoming);
+  const delta = target-pool.volume-Math.max(0,pool.incoming);
   const raining=reactions.weather?.scene?.kind==='rain_cloud';
-  if (delta>0) pool.add(raining || delta<1 ? delta : delta*(1-Math.exp(-step/170)));
+  if (delta>0) {
+    // Let the first drop fill normally even if five pieces are already on the floor.
+    const surge=Math.max(0,hydro.flood-previousFlood)*(pool.capacity-hydro.target);
+    const gradual=Math.max(0,delta-surge);
+    pool.add(hydro.flood===1 || raining || delta<1 ? delta : delta-gradual*Math.exp(-step/170));
+  }
   if (delta<0 && pool.volume>0) {
     const remaining = Math.max(0,pool.volume+delta);
     const ratio = remaining/pool.volume;
@@ -471,8 +516,8 @@ function updateFishing(now) {
   }
   if(hydro.ice?.solid)return;
   const pool = reactions.water.mainPool;
-  const targets = [...pieces.values()].filter(p=>!p.vortex && ['fish','dollar','money'].includes(p.kind) && !p.reaction && p.body!==drag?.body);
-  const fish=targets.filter(p=>p.kind==='fish');
+  const targets = [...pieces.values()].filter(p=>!p.vortex && (isSmallFish(p.kind)||p.kind==='dollar'||p.kind==='money') && !p.reaction && p.body!==drag?.body);
+  const fish=targets.filter(p=>isSmallFish(p.kind));
   for (const rod of pieces.values()) {
     if (rod.kind!=='rod'||rod.vortex) continue;
     const {x,y} = rod.body.position;
@@ -491,7 +536,7 @@ function updateFishing(now) {
     if (!rod.catch) {
       const target = targets.find(p=>{
         const pos = p.body.position;
-        if(p.kind!=='fish')return now>=(p.hookedUntil||0) && Math.abs(pos.x-x)<85 &&
+        if(!isSmallFish(p.kind))return now>=(p.hookedUntil||0) && Math.abs(pos.x-x)<85 &&
           pos.y+p.radius>=waterline(pool,pos.x,now)-4 && pos.y-y<160;
         return !p.meal && now>=(p.hookedUntil || 0) && pos.y>=surface &&
           Math.abs(pos.x-x)<75 && pos.y-y<160;
@@ -507,14 +552,14 @@ function updateFishing(now) {
     const dy = y+32-52*t*t-target.position.y;
     Body.setVelocity(target,{x:dx*.11,y:dy*.13});
     if (t===1) {
-      if (rod.catch.kind!=='fish') {
+      if (!isSmallFish(rod.catch.kind)) {
         const rule=rod.catch.kind==='money'?catchBag:catchDollar;
         rod.catch.reaction={rule,elapsed:0,offset:{x:0,y:0}};
         rod.catch.heading=side;
         Body.setVelocity(target,{x:side*2.2,y:-8});
         Body.setAngularVelocity(target,0);
       } else if (Math.random()<.4) {
-        hydro.flights.push({...target.position,side,start:now,radius:rod.catch.radius});
+        hydro.flights.push({...target.position,side,start:now,radius:rod.catch.radius,kind:rod.catch.kind});
         world.remove(rod.catch);
       } else {
         Body.setVelocity(target,{x:side*3,y:-6});
@@ -550,7 +595,7 @@ function drawFlyingFish(scaleY) {
       stamp('wing',size);
       ctx.restore();
     }
-    stamp('fish',radius);
+    stamp(flight.kind,radius);
     ctx.restore();
   }
 }
@@ -653,8 +698,11 @@ function updateMoney(now) {
 }
 let antenna = null;
 function startWater() {
-  hydro = {target:0,drainAt:Infinity,impacts:[],flights:[],steam:[]};
-  reactions.water.mainPool.maxDepth = height*.7;
+  const pool=reactions.water.mainPool;
+  pool.maxDepth=height*.7;
+  hydro = {target:0,capacity:pool.capacity,drainAt:Infinity,impacts:[],flights:[],steam:[],
+    trashCount:0,floodUntil:0,floodProgress:0,flood:0};
+  if(hasLab(3))pool.maxDepth=height;
 }
 function startRandomThemes() {
   startWater();
@@ -736,7 +784,7 @@ function updateSpace(now) {
   }
   if (elapsed<450) return;
   if (elapsed<1750 && flight.cargo.length<flight.limit && elapsed>=(flight.nextPull || 0)) {
-    const candidates = [...pieces.values()].filter(p=>p!==dish && !p.vortex && !p.hole && p.kind!=='🛸' && !p.contents && !p.reaction && !p.sleepRemaining && !p.meal && p.body!==drag?.body);
+    const candidates = [...pieces.values()].filter(p=>p!==dish && !p.sharkPass && !p.vortex && !p.hole && p.kind!=='🛸' && !p.contents && !p.reaction && !p.sleepRemaining && !p.meal && p.body!==drag?.body);
     if (candidates.length) {
       const p = candidates[Math.floor(Math.random()*candidates.length)];
       flight.cargo.push({kind:p.kind, snowFace:p.snowFace, beforeFreeze:p.beforeFreeze, meals:p.meals, radius:p.radius, angle:p.body.angle, ...p.body.position, start:elapsed});
@@ -749,7 +797,9 @@ function updateSpace(now) {
   const index = flight.released;
   if (index>=flight.products.length || elapsed<3150+index*160) return;
   const {kind,rule,meals=0} = flight.products[index];
+  flight.released++;
   const product = world.spawn(width/2,height*.21+30,kind,22+3*meals);
+  if(!product)return;
   if (flight.products[index].beforeFreeze) product.beforeFreeze=flight.products[index].beforeFreeze;
   product.snowFace=flight.products[index].snowFace;
   if(flight.products[index].restoreSnow && reactions.weather?.scene?.kind==='snowfall')reactions.weather.scene.hits.add(product.body.id);
@@ -758,7 +808,6 @@ function updateSpace(now) {
   Body.setVelocity(product.body,{x:vx,y:7});
   Body.setAngularVelocity(product.body,vx*.025);
   product.popElapsed = 0;
-  flight.released++;
   announceReaction(rule,kind);
 }
 function sendSignal() {
@@ -858,6 +907,7 @@ const refreshSlots = Array.from({length:Math.max(slots.length,regularSlots.lengt
   document.querySelector('nav').append(button);
   function show() {
     button.hidden = index >= slots.length;
+    button.disabled=oceanAtLimit(slots[index]);
     if (button.hidden) return;
     icon.src = art[slots[index]].src;
     button.setAttribute('aria-label','投入'+artwork[slots[index]][0]);
@@ -867,18 +917,23 @@ const refreshSlots = Array.from({length:Math.max(slots.length,regularSlots.lengt
   }
   show();
   function drop(kind) {
+    if(kind==='🦈'){
+      world.spawn(0,0,kind);
+      return;
+    }
+    if(kind==='🐳' && startSurfaceWhale(physics.timing.timestamp))return;
     if (kind==='jar') {
       world.spawn(60+Math.random()*(width-120),58,kind,56);
       return;
     }
     const targets = [...pieces.values()].filter(p=>{
-      if (p.kind==='jar') return !p.contents.length && weatherTypes[kind];
+      if (p.kind==='jar') return !p.contents.length && weatherTypes[jarWeatherKind(kind)];
       if(kind==='caterpillar' && p.kind==='rod')return !p.bait && !p.catch;
       if(kind==='rod' && p.kind==='caterpillar')return !p.rod && !p.reaction;
       const rule=sceneRecipe(kind,p.kind);
       if(p.vortex)return false;
       if(p.sleepRemaining && rule?.effect==='sleep')return false;
-      if (weatherBlocked(rule)) return false;
+      if (weatherBlocked(rule) || rule?.effect==='hunt') return false;
       if (rule?.effect==='elongate' && p.reactionCounts?.elongate) return false;
       if (rule?.effect==='snowGrow' && p.reactionCounts?.snowGrow>=3) return false;
       if (p.meal || (isFishMeal(rule) && p.meals>=2)) return false;
@@ -894,10 +949,12 @@ const refreshSlots = Array.from({length:Math.max(slots.length,regularSlots.lengt
         x = 24+Math.random()*(width-48);
       }
     }
-    const dropped = world.spawn(Math.max(24,Math.min(width-24,x)),24,kind);
-    if (!autoPair) dropped.freeFallUntil = physics.timing.timestamp+1100;
+    const y=kind==='🫧' && hasStandingWater() && !hydro.ice?.solid ? height-24 : 24;
+    const dropped = world.spawn(Math.max(24,Math.min(width-24,x)),y,kind);
+    if (dropped && !autoPair) dropped.freeFallUntil = physics.timing.timestamp+1100;
   }
   button.onclick = () => {
+    if(oceanGame || button.disabled)return;
     const kind = slots[index];
     if (regular && (kind==='◀'||kind==='▶')) {
       changeLabTray(labPage+(kind==='▶'?1:-1));
@@ -938,6 +995,7 @@ function overBin(event) {
     event.clientY >= bounds.top && event.clientY <= bounds.bottom;
 }
 document.querySelector('.clear-trigger').addEventListener('click', () => {
+  closeOceanGame();
   releaseDrag();
   for (const piece of pieces.values()) world.remove(piece);
   reactions = new ReactionEngine();
@@ -1005,6 +1063,7 @@ function releaseDrag(event) {
   }
 }
 canvas.addEventListener('pointerdown', event => {
+  if(oceanGame)return;
   if (drag || event.button !== 0) return;
   const point = pointerPosition(event);
   if(strikeIce(point)){event.preventDefault();return}
@@ -1035,6 +1094,7 @@ canvas.addEventListener('pointerdown', event => {
   canvas.style.cursor = 'grabbing';
 });
 canvas.addEventListener('pointermove', event => {
+  if(oceanGame)return;
   const point = pointerPosition(event);
   if (!drag) canvas.style.cursor = iceAt(point) ? 'pointer' : hitBody(point) ? 'grab' : 'default';
   else if (drag.id === event.pointerId) {
@@ -1055,6 +1115,7 @@ canvas.addEventListener('pointermove', event => {
   }
 });
 canvas.addEventListener('wheel', event => {
+  if(oceanGame)return;
   if (event.ctrlKey || !event.deltaY) return;
   const body = drag?.body ?? hitBody(pointerPosition(event));
   if (!body) return;
@@ -1338,10 +1399,10 @@ function drawParticipant(piece,spriteScaleY=1,fit=1) {
     if (piece.meal) {
       const t = piece.meal.elapsed/380;
       drawSwallow(piece.meal.offset,(piece.direction===1 ? 1 : -1)*radius*.75,0,t,piece.meal);
-      const scale = 1+3*t/radius+.1*Math.sin(Math.PI*t);
+      const scale = 1+piece.meal.growth*t/radius+.1*Math.sin(Math.PI*t);
       ctx.scale(scale,scale);
     }
-    if (hydro && (kind==='fish'||labSwimmers.has(kind)) && piece.direction===1 && kind!=='🐙') ctx.scale(-1,1);
+    if (hydro && (isSmallFish(kind)||kind==='🦈') && piece.direction===1) ctx.scale(-1,1);
     if (hydro && (kind==='kelp'||kind==='🌿') && body.position.y>reactions.water.mainPool.surface(body.position.x) && drag?.body!==body) {
       ctx.translate(0,radius);
       ctx.rotate(.16*Math.sin(physics.timing.timestamp/620+body.id));
@@ -1362,6 +1423,7 @@ function drawParticipant(piece,spriteScaleY=1,fit=1) {
   const mix = Math.max(0, Math.min(1, (t - .32) / .58));
   const absorb = Math.max(0, 1 - t / .63);
   const effect = rule.effect;
+  if(effect==='angerBurst')return drawAngerFuse(piece,spriteScaleY);
   if(effect==='cashLift'){
     const reveal=foodEase(t,.22,.72);
     ctx.rotate(body.angle*(1-reveal));
@@ -1373,7 +1435,7 @@ function drawParticipant(piece,spriteScaleY=1,fit=1) {
   if(reaction.fromSun)return drawSunlitPiece(piece,t);
   if(rule.thermal)return drawThermal(piece,t);
   if(effect==='snowCover'||effect==='snowGrow')return drawSnowCover(piece,t);
-  if (effect==='fusion') return drawLabFusion(piece,t);
+  if (effect==='fusion') return drawLabFusion(piece,t,spriteScaleY);
   if (effect==='freeze' || effect==='cool' || effect==='temper' || effect==='thaw') {
     const hot=effect==='temper', calm=effect==='cool'||effect==='thaw';
     const pull=foodEase(t,0,.47);
@@ -1803,25 +1865,19 @@ function draw() {
   const rect = canvas.getBoundingClientRect();
   const spriteScaleY = rect.height > 0 ? (rect.width / width) / (rect.height / height) : 1;
   ctx.clearRect(0,0,width,height);
+  if(oceanGame && oceanOpacity()===1){
+    drawOceanGame(spriteScaleY);
+    return;
+  }
+  ctx.save();
+  if(!gameScreen.hidden)shakeAngerScene(physics.timing.timestamp);
   drawGalaxy(spriteScaleY);
   if (!gameScreen.hidden) drawWeather(spriteScaleY);
+  if (hasLab(3) && !gameScreen.hidden)drawSurfaceWhales(spriteScaleY);
   if (inLab() && !gameScreen.hidden) drawLab();
   if (antenna && !gameScreen.hidden) drawSpace(spriteScaleY);
-  const pool = reactions.water.pools[0];
-  if (pool.volume) {
-    ctx.beginPath();ctx.moveTo(0,height);
-    for(let x=0;x<=width;x+=4) ctx.lineTo(x,waterline(pool,x,physics.timing.timestamp));
-    ctx.lineTo(width,height);
-    ctx.fillStyle='#72cbe5aa';
-    if (hydro) {
-      const tint=ctx.createLinearGradient(0,height-pool.volume/width,0,height);
-      tint.addColorStop(0,'#93e3f69c');
-      tint.addColorStop(1,'#54b6e4b0');
-      ctx.fillStyle=tint;
-    }
-    ctx.fill();
-    if (inLab()) drawLabWater(pool,physics.timing.timestamp);
-  }
+  drawPoolWater(reactions.water.mainPool,physics.timing.timestamp);
+  if(hasLab(3) && hydro && !gameScreen.hidden)drawSeaEffects(physics.timing.timestamp,spriteScaleY);
   for(const d of reactions.water.droplets){
     if (d.volume>100) {
       ctx.save();
@@ -1868,6 +1924,9 @@ function draw() {
   if (!gameScreen.hidden) drawSaucerExits(spriteScaleY);
   if (!gameScreen.hidden) drawHauntings(spriteScaleY);
   if (!gameScreen.hidden) drawWeightlessness(physics.timing.timestamp,spriteScaleY);
+  if (!gameScreen.hidden) drawAngerWaves(physics.timing.timestamp,spriteScaleY);
+  ctx.restore();
+  if(oceanGame)drawOceanGame(spriteScaleY);
 }
 let previous=performance.now(), accumulated=0;
 const step=1000/60;
@@ -1881,7 +1940,8 @@ function startDrift() {
   }
 }
 document.querySelector('.pause-trigger').addEventListener('click', () => {
-  startDrift();
+  if(oceanGame)releaseOceanKeys();
+  else startDrift();
   pausePanel.showModal();
 });
 function floatPieces() {
@@ -1918,6 +1978,10 @@ function frame(now){
   accumulated+=Math.min(75,now-previous);previous=now;
   while(accumulated>=step){
     accumulated-=step;
+    if(oceanGame){
+      if(!pausePanel.open && !atlas.open && !gameScreen.hidden && !switchingMode)stepOceanGame(step/1000);
+      continue;
+    }
     if (pausePanel.open || gameScreen.hidden) {
       if (!gameScreen.hidden || !reducedMotion.matches) floatPieces();
       continue;
@@ -1961,7 +2025,10 @@ function frame(now){
         active.shell={...p.body.position,angle:p.body.angle};
         if (!p.body.isStatic) Body.setVelocity(p.body,{x:p.body.velocity.x,y:-5.6});
       }
-      reactions.advance(p,step,350,world,false);
+      if(active?.rule.group===emotionGroup)resizeEmotion(p,active,step);
+      const meltPool=hydro && active?.rule.effect==='melt' ? reactions.water.mainPool : null;
+      const beforeMelt=meltPool && meltPool.volume+meltPool.incoming;
+      reactions.advance(p,step,active?.rule.ingredient==='💢'?0:350,world,false);
       if (active && !p.reaction) {
         const rule = active.rule;
         if(rule.effect==='cashLift' && p.body!==drag?.body){
@@ -1979,6 +2046,7 @@ function frame(now){
           }
         }
         if (rule.effect==='fusion') finishLabReaction(p,rule);
+        if (rule.effect==='angerBurst') burstAnger(p,physics.timing.timestamp,active);
         if (rule.effect==='bless' && drag?.body!==p.body) {
           p.ascent={mask:p.body.collisionFilter.mask,elapsed:0};
           p.body.collisionFilter.mask=0;
@@ -2024,9 +2092,9 @@ function frame(now){
           continue;
         }
       }
-      if (hydro && active?.rule.effect==='melt' && !p.reaction) {
-        const pool = reactions.water.mainPool;
-        hydro.target = Math.min(pool.capacity,Math.max(hydro.target,pool.volume+pool.incoming));
+      if (meltPool && !p.reaction) {
+        const total=meltPool.volume+meltPool.incoming;
+        hydro.target = Math.min(hydro.capacity,hydro.flood ? hydro.target+total-beforeMelt : Math.max(hydro.target,total));
         hydro.drainAt = physics.timing.timestamp+60000;
       }
       if (hydro?.ice?.solid) {
@@ -2054,7 +2122,7 @@ function frame(now){
           }
           water.interact(p,step,held,1,floats,surface);
           const transfer=before-(water.carried.get(p)||0);
-          hydro.target=Math.max(0,Math.min(water.mainPool.capacity,hydro.target+transfer));
+          hydro.target=Math.max(0,Math.min(hydro.capacity,hydro.target+transfer));
           if (transfer>0) hydro.drainAt=now+60000;
         } else reactions.water.interact(p,step,held,1,floats,surface);
       } else reactions.water.interact(p,step,held,1);
@@ -2066,6 +2134,7 @@ function frame(now){
     if (!regular || hasTheme('hydro')) updateFishing(physics.timing.timestamp);
     if (!regular || hasTheme('money') || hasTheme('hydro')) updateMoney(physics.timing.timestamp);
     if(galaxyActive())updateOrbitFeedback(physics.timing.timestamp);
+    if(hasLab(3) && hydro)checkOceanGame(physics.timing.timestamp);
   }
   draw();requestAnimationFrame(frame);
 }
@@ -2147,6 +2216,7 @@ function startSelected(){
   if(inLab()||hasTheme('hydro')||hasTheme('weather'))startWater();
   if(hasTheme('space'))antenna={dish:null,flight:null};
   for(const [key,kind] of items)if(!labSymbols.has(kind)) sharedKinds.set(key,kind);
+  if(hasLab(3) && hasTheme('hydro'))sharedKinds.set(art['🐠'].src,'fish');
   const all=[...items.values()];
   if(picked.length===1 && picked[0].lab!==undefined){
     trayPages=labGroups[picked[0].lab].trays.map(page=>[...page]);
@@ -2176,6 +2246,7 @@ requestAnimationFrame(frame);
 const regularButton = document.querySelector('.regular-mode');
 let randomSession;
 function changeSession(toRegular) {
+  closeOceanGame();
   station.classList.remove('lab-play');
   releaseDrag();
   drift.clear();
@@ -2402,14 +2473,21 @@ function themeKinds(inputs){
 const ghostKinds=themeKinds(ghostSlots);
 const chickKinds=themeKinds(regularSlots);
 const waterKinds=new Set([...hydroSlots,'heart_eyes_cat','fishCake']);
-for (const rule of atlasRules) {
-
+const tropicalMixedRules=[
+  {...findRecipe('cat','fish'),ingredient:'🐠',group:3},
+  {...findRecipe('fish','fire'),actor:'🐠',group:3}
+];
+for (const rule of [...atlasRules,angerRelayRule,...tropicalMixedRules]) {
+  // Show one formula even when both the water and lab trays are selected.
+  if(rule.sharedLab!==undefined && rule.group!==undefined)continue;
   const [kind, label] = rule.effect==='dash' ? [rule.actor,rule.name] :
     stateResults[rule.effect] || [rule.result, artwork[rule.result][0]];
   const row = document.createElement('li');
   if(rule.effect==='sleep') row.dataset.sleeper=rule.actor;
   if (ghostRules.includes(rule)) row.dataset.ghostOnly='yes';
   if (rule.group!==undefined) row.dataset.lab=String(rule.group);
+  if (rule.sharedLab!==undefined) row.dataset.sharedLab=String(rule.sharedLab);
+  if (tropicalMixedRules.includes(rule))row.dataset.oceanHydro='yes';
   if (rule.effect==='mount' && spaceSlots.includes(rule.ingredient)) row.dataset.space='yes';
   if (rule.actor==='jar' || rule.weather || rule.effect==='rainbow') row.dataset.weather='yes';
   if ((moneySlots.includes(rule.actor) || cashFaces.has(art[rule.actor]?.src)) && moneySlots.includes(rule.ingredient)) row.dataset.money='yes';
@@ -2444,6 +2522,8 @@ for (const rule of atlasRules) {
     if (rule.effect === 'elongate') result.style.transform = 'scale(1.4)';
     if(rule.effect==='cashLift')formula.append(atlasIcon('rod','保留鱼竿'));
     formula.append(result);
+    if(rule.effect==='hunt')formula.append(formulaMark('M4 12h16m-7-7 7 7-7 7'));
+    if(rule.effect==='bubbleLift')formula.append(formulaMark('M12 21V3m-7 7 7-7 7 7'));
     if(rule.actor==='snowman' && rule.ingredient==='fire'){
       const restore=formulaMark('M5 8a9 9 0 1 1-1 6M5 3v5h5M10 11v1m5-1v1m-6 3q3.5 4 7 0');
       restore.style.color='#b88122';
@@ -2460,13 +2540,16 @@ for (const rule of atlasRules) {
   creatorFormulas.push({inputs:[rule.actor,rule.ingredient],outputs:[kind,rule.aquatic].filter(Boolean),formula,face:atlasFaces.get(row),label:rule.name});
 }
 // Waves distinguish contact with the pool from combining two loose pieces.
-{
-  const actor='fire';
-  const result='puff';
-  const label='火焰触水熄灭，蒸汽上升消散';
+for(const [actor,result,label] of [
+  ['fire','puff','火焰触水熄灭，蒸汽上升消散'],
+  ['🐳','🐳','鲸鱼浮上水面，喷水后游走']
+]){
   const row=document.createElement('li');
-  row.dataset.hydro=row.dataset.weather='yes';
-  row.dataset.surface=actor;
+  if(actor==='🐳')row.dataset.lab='3';
+  else {
+    row.dataset.hydro=row.dataset.weather='yes';
+    row.dataset.surface=actor;
+  }
   row.setAttribute('aria-label',label);
   const formula=document.createElement('span');
   formula.className='formula';
@@ -2474,6 +2557,7 @@ for (const rule of atlasRules) {
   waves.style.cssText='width:30px;height:30px;color:#4badd6';
   formula.append(atlasIcon(actor,''),formulaMark('M5 12h14M12 5v14'),waves,
     formulaMark('M3 12h17m-6-6 6 6-6 6'),atlasIcon(result,''));
+  if(actor==='🐳')formula.append(formulaMark('M4 20L20 4M7 4h13v13'));
   row.append(formula);
   atlasList.append(row);
   creatorFormulas.push({inputs:[actor,'water'],outputs:[result],surface:true,formula,label});
@@ -2496,7 +2580,6 @@ for(const [group,a,b,out,description] of [
   [0,'☀','🌏','orbit','地球围绕太阳公转'],
   [0,'🌏','🌙','orbit','月亮绕地球公转'],
   [0,'🌏','🛰','orbit','卫星绕地球公转'],
-  [1,'tap','🌧','💧','轻点雨云降雨'],
   [1,'tap','🌷','closedFlower','轻点花朵开合并撒出花粉']
 ]){
   const row=document.createElement('li');
@@ -2565,11 +2648,33 @@ function bindModulePreview(button,inputs,outputs){
   button.addEventListener('blur',hide);
 }
 for(const [id,,inputs,outputs] of previewThemes)bindModulePreview(document.querySelector(id),inputs,outputs);
+// Keep shared recipes playable when a second module supplies their ingredients.
+// Match artwork so e.g. 'fire' and '🔥' count as the same ingredient.
+function emotionOutputs(inputSources){
+  const sources=new Set(inputSources);
+  const outputs=new Set();
+  let size;
+  do{
+    size=sources.size;
+    for(const rule of labRules){
+      if(rule.group!==emotionGroup || !rule.result || !sources.has(art[rule.actor].src) ||
+         !sources.has(art[rule.ingredient].src))continue;
+      outputs.add(rule.result);
+      sources.add(art[rule.result].src);
+    }
+    if(sources.has(art['🥰'].src)){
+      outputs.add('❤');
+      sources.add(art['❤'].src);
+    }
+  }while(sources.size!==size);
+  return [...outputs];
+}
 labGroups.forEach((group,i)=>{
-  const results=labRules.filter(r=>r.group===i).flatMap(r=>r.aquatic?[r.result,r.aquatic]:[r.result||r.actor]);
+  const inputs=[...group.trays.join('')];
+  const results=i===emotionGroup ? emotionOutputs(inputs.map(k=>art[k].src)) :
+    labRules.filter(r=>r.group===i).flatMap(r=>r.aquatic?[r.result,r.aquatic]:[r.result||r.actor]);
   if (i===2) results.push('🍎','🍃');
-  if (i===emotionGroup) results.push('❤');
-  bindModulePreview(labButtons[i],[...group.trays.join('')],results);
+  bindModulePreview(labButtons[i],inputs,results);
 });
 // Group after filtering: a face available in random play may be absent in a theme.
 function groupFaceFormulas(entries=atlasFaces){
@@ -2652,7 +2757,7 @@ function buildEmojiIndex(){
   for(const rule of jarRules)extra(['tap',rule.result],[rule.ingredient],'释放天气');
   extra(['bucket','water'],['bucket'],'水桶盛水');
   extra(['bucket'],['water'],'倾倒水桶');
-  extra(['rod','fish'],['fish','wing'],'钓鱼时有机会飞走');
+  for(const fish of ['fish','🐠'])extra(['rod',fish],[fish,'wing'],'钓鱼时有机会飞走');
   extra(['🌳'],['🍎'],'生态模组树木落果');
   extra(['🌳'],['🍃'],'生态模组树木落叶');
   extra(['🥰'],['❤'],'爱心散开');
@@ -2685,7 +2790,7 @@ function showEmoji(button,entry){
 function groupedEmojiIds(index){
   const categories=[
     ['陆地动物与昆虫',['chick','hatchingChick','zzz','cat','heart_eyes_cat','startledCat','ox','🐄','horse','zebra','rider','wing','caterpillar','🦋','🐝','snail','thrust','turtle']],
-    ['水生生物与钓鱼',['fish','🐠','🐡','🐳','🐙','🦈','🐚','🪸','kelp','rod','bucket']],
+    ['水生生物与钓鱼',['fish','🐠','🦈','🐳','🫧','🐚','🪸','kelp','rod','bucket']],
     ['植物与花朵',['seedling','tulip','🌻','🌹','🌸','🪷','🥀','🌳','🍃','🪵','🍄']],
     ['食物与糖果',['egg','friedEgg','🥩','🧀','🧈','roasted','fishCake','milk','corn','popcorn','🍎','🥧','🍞','🥖','🥐','🥪','🍔','🍕','🍩','🍯','candy','lollipop','chocolate']],
     ['天气与元素',['water','ice','fire','blast','puff','sun','cloud','rain_cloud','lightning','rainbow','snowflake','snowfall','snowman','tornado','jar','jar_sun','jar_rain_cloud','jar_snowfall','jar_tornado']],
@@ -2748,21 +2853,30 @@ function changeAtlasMode(byEmoji){
 recipeMode.addEventListener('click',()=>changeAtlasMode(false));
 emojiMode.addEventListener('click',()=>changeAtlasMode(true));
 document.querySelector('.atlas-trigger').addEventListener('click', () => {
+  if(oceanGame)releaseOceanKeys();
   const available=new Set();
   if(regular && choices.hidden){
     for(const item of draft){
-      const outputs=item.lab===undefined?previewThemes.find(t=>t[1]===item.flag)[3]:
+      const outputs=item.lab===emotionGroup?[]:item.lab===undefined?previewThemes.find(t=>t[1]===item.flag)[3]:
         labRules.filter(r=>r.group===item.lab).map(r=>r.result);
       for(const k of [...item.inputs,...outputs])if(art[k])available.add(art[k].src);
+    }
+    if(hasLab(emotionGroup)){
+      for(const k of emotionOutputs(available))available.add(art[k].src);
     }
   }
   for (const row of atlasList.children) {
     if(!regular)row.hidden=!!row.dataset.ghostOnly || row.dataset.lab!==undefined;
     else if(!choices.hidden)row.hidden=false;
+    else if(Number(row.dataset.lab)===emotionGroup && atlasFaces.has(row)){
+      const {face,item}=atlasFaces.get(row);
+      row.hidden=!hasLab(emotionGroup)||!available.has(art[face].src)||!available.has(art[item].src);
+    }
     else if(row.dataset.sleeper)row.hidden=!available.has(art.moon.src)||!available.has(art[row.dataset.sleeper].src);
     else if(row.dataset.cashRod)row.hidden=!(hasTheme('money') && hasTheme('hydro'));
+    else if(row.dataset.oceanHydro)row.hidden=!hasLab(3)||!hasTheme('hydro');
     else row.hidden=![...activeThemes].some(flag=>row.dataset[flag]==='yes') &&
-      !hasLab(Number(row.dataset.lab)) &&
+      !hasLab(Number(row.dataset.lab)) && !row.dataset.sharedLab?.split(',').some(group=>hasLab(Number(group))) &&
       !(row.dataset.surface && (hasLab(1)||hasLab(2)||hasLab(4)));
   }
   groupFaceFormulas();
@@ -2773,6 +2887,7 @@ document.querySelector('.atlas-trigger').addEventListener('click', () => {
 // Keep removal history separate from the playable pool. Named and Unicode
 // kinds can reference the same Twemoji file, so compare their artwork IDs.
 const reserveHistory=[
+  ...'🐠🐡🐳🐙🦈🐚🪸🐌🧃🥡',
   ...'🌀🧱🏀🌊🌩🌋','jar-1f30a','jar-1f329','jar-1f30b',
   ...'🎈🍄🌵🌙💧🌧🌱✨🌠💐🍁🍂🍃🪨🍎🐛🪱🌲🌴🪾🌬🌺🍀☘🪴🥥🌼🫧','😶‍🌫️','🥹'
 ];
@@ -2821,4 +2936,5 @@ for(const panel of [atlas,reserve]){
   });
 }
 
+installOceanControls();
 if (new URLSearchParams(location.search).get('mode') === 'regular') switchMode(true,true);

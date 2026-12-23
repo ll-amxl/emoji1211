@@ -24,7 +24,7 @@ canvas { display: block; width: 100%; height: 100%; }
 .reaction-note { position: relative; width: 22cqw; height: 11cqw; border: 1px solid #ded7c8; border-radius: 7cqw;
   background: #faf7eeef; box-shadow: 0 3px 12px #594a3017; animation: note-life 1.65s both; }
 .reaction-note img { position: absolute; width: 7cqw; height: 7cqw; top: 50%; left: 50%; }
-.reaction-note img:nth-child(-n+2) { animation: note-merge 1.65s both; }
+.reaction-note img:not(:last-child) { animation: note-merge 1.65s both; }
 .reaction-note img:first-child { --from: -110%; }
 .reaction-note img:nth-child(2) { --from: 10%; }
 .reaction-note img:last-child { animation: note-result 1.65s both; }
@@ -39,7 +39,7 @@ canvas { display: block; width: 100%; height: 100%; }
   72%,100% { opacity: 1; transform: translate(-50%,-50%); }
 }
 @media (prefers-reduced-motion: reduce) {
-  .reaction-note img:nth-child(-n+2) { display: none; }
+  .reaction-note img:not(:last-child) { display: none; }
   .reaction-note img:last-child { animation: none; transform: translate(-50%,-50%); }
 }
 nav { display: grid; grid-template-columns: repeat(4, 1fr); gap: 2.4cqw; margin: 3.6cqw 0 .6cqw; }
@@ -186,6 +186,24 @@ dialog::backdrop { background: #49423248; backdrop-filter: blur(3px); }
 .refresh-slots { width: clamp(26px,5cqw,48px); border-radius: 30%; color:#665c49; box-shadow:0 .25cqw #d4cdbd; }
 .refresh-slots svg { width: 54%; }
 .regular-play .refresh-slots { display:none; }
+.dive-controls { display:none; }
+.diving :is(nav,.bin,.lab-pages,.galaxy-close,.reaction-feed) { display:none !important; }
+.diving .dive-controls {
+  display:grid; grid-template-columns:1fr repeat(4,7.2cqw) 1fr; align-items:center;
+  width:100%; gap:1.05cqw;
+}
+.dive-controls button {
+  width:100%; border-radius:1.6cqw; box-shadow:0 .3cqw #d4cdbd; color:#645d50;
+  touch-action:none; user-select:none; -webkit-touch-callout:none;
+}
+.dive-controls button.pressed { background:#c9ebf3; color:#2e7996; transform:translateY(.3cqw); box-shadow:none; }
+.dive-controls svg { width:46%; fill:none; stroke:currentColor; stroke-width:2.7; stroke-linecap:round; stroke-linejoin:round; }
+.dive-lives,.dive-time { display:flex; align-items:center; gap:.75cqw; padding:0 2cqw; }
+.dive-lives img,.dive-time img { width:3.15cqw; transition:opacity .25s,transform .25s; }
+.dive-lives .spent { opacity:.19; transform:scale(.83); filter:grayscale(1); }
+.dive-time { justify-content:flex-end; }
+.dive-time span { width:16cqw; height:1.12cqw; border-radius:1cqw; background:#d3cebf; overflow:hidden; }
+.dive-time i { display:block; height:100%; border-radius:inherit; background:#529fc1; transform-origin:left; }
 .station.regular-play nav { width: 40%; grid-template-columns: repeat(5,1fr); }
 .station.regular-play nav:has(button:nth-child(6):not([hidden])) { width: 48%; grid-template-columns: repeat(6,1fr); }
 .station.regular-play nav:has(button:nth-child(7):not([hidden])) { width: 56%; grid-template-columns: repeat(7,1fr); }
@@ -194,6 +212,7 @@ dialog::backdrop { background: #49423248; backdrop-filter: blur(3px); }
 .station.regular-play nav:has(button:nth-child(10):not([hidden])) { width: 80%; grid-template-columns: repeat(10,1fr); }
 .station.regular-play nav:has(button:nth-child(11):not([hidden])) { width: 88%; grid-template-columns: repeat(11,1fr); }
 .station nav button, .choices button { border-radius: 1.5cqw; box-shadow: 0 .26cqw #d4cdbd; }
+.station nav button:disabled { opacity:.45; box-shadow:none; cursor:default; }
 .choices { position:absolute; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:1.45cqw; padding-bottom:9cqw; }
 .choice-row { display:flex; gap:1.45cqw; }
 .choice-row button { width:9cqw; background:#ede6d7; border-color:#d5cbb6; transition:background .16s,transform .16s; }
@@ -284,6 +303,14 @@ dialog::backdrop { background: #49423248; backdrop-filter: blur(3px); }
     </div>
   </section>
   <div class="tray-row"><nav aria-label="投放表情"></nav>
+    <div class="dive-controls" role="group" aria-label="爱心躲避，左右移动，向上加速上浮，向下潜水，松开自然上浮">
+      <div class="dive-lives" aria-label="剩余爱心"><img src="twemoji/2764.svg" alt=""><img src="twemoji/2764.svg" alt=""></div>
+      <button id="dive-left" aria-label="向左" aria-keyshortcuts="ArrowLeft"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12H3m8-8-8 8 8 8"/></svg></button>
+      <button id="dive-up" aria-label="加速上浮" aria-keyshortcuts="ArrowUp"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21V3m-8 8 8-8 8 8"/></svg></button>
+      <button id="dive-down" aria-label="下潜" aria-keyshortcuts="ArrowDown"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v18m-8-8 8 8 8-8"/></svg></button>
+      <button id="dive-right" aria-label="向右" aria-keyshortcuts="ArrowRight"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h18m-8-8 8 8-8 8"/></svg></button>
+      <div class="dive-time" aria-label="剩余时间"><img src="twemoji/231b.svg" alt=""><span><i></i></span></div>
+    </div>
     <div class="mix-controls"><span aria-hidden="true"></span>
       <button disabled aria-label="开始游玩" title="选择一至三个模组后开始"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4Q5 1 8 2.5L21 10.5Q23 12 21 13.5L8 21.5Q5 23 5 20Z"/></svg></button>
     </div>
@@ -336,5 +363,5 @@ dialog::backdrop { background: #49423248; backdrop-filter: blur(3px); }
   </div>
 </dialog>
 </div>
-<script src="matter.min.js"></script><script src="reaction-core.js?v=sleep-2"></script><script src="weather.js?v=tornado-1"></script><script src="lab.js?v=orbit-glow-1"></script><script src="play.js?v=tornado-1"></script>
+<script src="matter.min.js"></script><script src="reaction-core.js?v=level-water-1"></script><script src="weather.js?v=sea-flood-1"></script><script src="lab.js?v=ocean-pass-2"></script><script src="ocean-game.js?v=sea-creatures-1"></script><script src="play.js?v=ocean-pass-2"></script>
 </body></html>

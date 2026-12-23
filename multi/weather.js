@@ -7,12 +7,16 @@ const weatherTypes = {
 function weatherState() {
   return reactions.weather ??= {queue:[], bursts:[], scene:null};
 }
+function jarWeatherKind(kind) {
+  return kind==='🌧' ? 'rain_cloud' : kind;
+}
 function captureWeather(jar,item) {
-  if (!weatherTypes[item.kind] || jar.contents.length || jar.capture || item.reaction) return;
+  const kind=jarWeatherKind(item.kind);
+  if (!weatherTypes[kind] || jar.contents.length || jar.capture || item.reaction) return;
   for (const p of pieces.values()) {
-    if (p.contents?.[0]===item.kind || p.capture?.kind===item.kind) return;
+    if (p.contents?.[0]===kind || p.capture?.kind===kind) return;
   }
-  jar.capture = {kind:item.kind,elapsed:0,from:{...item.body.position}};
+  jar.capture = {kind,elapsed:0,from:{...item.body.position}};
   world.remove(item);
 }
 function drawWeatherJar(jar) {
@@ -352,12 +356,11 @@ function updateWeather(dt) {
     // The first shower must not turn seedlings on dry ground into kelp.
     s.germinationWater ??= new Map([...pieces.values()]
       .filter(p=>p.kind==='🌱'||p.kind==='seedling').map(p=>[p.body.id,hasStandingWater()]));
-    const pool=reactions.water.mainPool;
     // Add only this tick's rain, so scooping never gets undone by a preset level.
     s.rainVolume ??= width*height*(.3+.2*Math.random());
     const u=Math.min(1,t);
     const delivered=s.rainVolume*u*u*(3-2*u);
-    hydro.target=Math.min(pool.capacity,hydro.target+delivered-(s.delivered||0));
+    hydro.target=Math.min(hydro.capacity,hydro.target+delivered-(s.delivered||0));
     s.delivered=delivered;
     hydro.drainAt=physics.timing.timestamp+60000;
   }

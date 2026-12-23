@@ -158,19 +158,18 @@ const yellowFaces = ['hungry','angry','crying','frozen','surprised','smiling','h
 exports.yellowFaces = new Set(yellowFaces);
 // First contact may pass through one intermediate face. The intermediate
 // always advances to the same endpoint, which has no recipe for that item.
-const hotFaces=new Set([...'😠😡😤🤬🥵']);
-const unhappy=new Set([...'🙁😠😡😤🤬😢😭🥶🥵😱🤮']);
+const hotFaces=new Set([...'😡😤🥵']);
+const unhappy=new Set([...'🙁😡😤😢😭🥶🥵😱🤮']);
 const coolDown=face=>hotFaces.has(face)?'😌':null;
 const feedingPaths={
     '🧊':['🥶',coolDown], '❄':['🥶',coolDown],
     '🔥':['😡',face=>face==='🥶'?'🙂':null],
     '❤':['🥰',face=>hotFaces.has(face)?'😌':['😌','😊','😍'].includes(face)?null:'😊'],
-    '💧':['😭',()=> '😢'], '💢':['🤬',()=> '😤'],
-    '🍎':['😎',()=> '😀'], '🍞':['😎',()=> '😀'], '🐟':['😎',()=> '😀'],
+    '💧':['😭',()=> '😢'],
     '🍗':['😋',face=>unhappy.has(face)?'😄':null],
     '🍿':['🤩',face=>unhappy.has(face)?'😄':null],
     '☀':['🥵',face=>['😭','😢'].includes(face)?'😄':null],
-    '🍄':['🤮'], '🌙':['😴'], '⚡':['😵‍💫'], '🍯':['😋'], '🌹':['😍'], '🎈':['🥳']
+    '🍄':['🤮'], '🌙':['😴'], '🍯':['😋'], '🌹':['😍'], '🎈':['🥳']
 };
 exports.faceStep=(face,item)=>{
     const path=feedingPaths[item];
@@ -295,13 +294,13 @@ const maxDroplets = 180;
 const gravity = 0.0019;
 // Settled particles share adjacent columns so the surface reads as a continuous pool.
 class WaterPool {
-    constructor(left, bottom, width, maxDepth) {
+    constructor(left, bottom, width, maxDepth, columns = Math.ceil(width / 15)) {
         this.left = left;
         this.bottom = bottom;
         this.maxDepth = maxDepth;
         this.volume = 0;
         this.incoming = 0;
-        this.cells = new Float64Array(Math.ceil(width / 15));
+        this.cells = new Float64Array(columns);
         this.width = width / this.cells.length;
     }
     get right() { return this.left + this.cells.length * this.width; }
@@ -370,7 +369,8 @@ class WaterPool {
 }
 class Meltwater {
     constructor() {
-        this.mainPool = new WaterPool(0, config_1.arena.height, config_1.arena.width, config_1.arena.height - config_1.roofY);
+        // All game modes share one horizontal reservoir. Only the tray and floor spread locally.
+        this.mainPool = new WaterPool(0, config_1.arena.height, config_1.arena.width, config_1.arena.height - config_1.roofY, 1);
         this.trayPool = new WaterPool(config_1.trayX, trayBottom, config_1.cabinet.tray.width, config_1.cabinet.tray.height);
         this.outside = [];
         this.shakeSpray = 0;

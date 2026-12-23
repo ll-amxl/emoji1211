@@ -4,7 +4,7 @@ const labPages = [
   '⭐🔥☄ 👽🚀🛸 👽🌏🪐 🌏🔥☀ 🌏⭐🌙 🚀🪐🛰 🔥🚀💥 ☀☀🕳 🐄⭐🌌',
   '🌱💧🌷 🌱🌧🌷 🌷☀🌻 🌷❤🌹 🌷💧🪷 🌳🌷🌸 🌷❄🥀 🌱☀🌳 🌱🌱🌳 🌳🔥🪵 🥀💧🌷',
   '🌱💧🌷 🌱☀🌳 🐛🍃🦋 🐝🌷🍯 🥚☀🐣 🌷☀🌻 🌻🐝🍯 🐣🐛🐥 🥚🔥🍳 🍎🔥🥧',
-  '🐟🐚🐠 🐚🐚🪸 🐚🐛🐌 🐚🍞🥐 🐠🐚🐙 🐠🐠🦈 🦈🐟🦈 🦈🐠🦈',
+  '🐚🐛🐌 🌿🐚🪸',
   '', '', // Face recipes are generated below for each theme.
   '🍞🍞🥖 🍞🧈🥐 🍞🍳🥪 🍞🥩🍔 🍞🧀🍕 🍞🍎🥧 🍞🍫🍩 🍞🔥💥'
 ];
@@ -13,12 +13,14 @@ const labRules=labPages.flatMap((list,page)=>list.split(' ').filter(Boolean).map
   const result=product.join('');
   return {actor,ingredient,result,page,effect:'fusion',duration:result==='🛸'?760:520,name:result==='🛸'?'飞碟合成后悬停离场':'实验室合成'};
 }));
+const angerStages=[...'😌😤😡'];
+const oceanTrash=new Set(['💩']);
 const labGroups=[
   {name:'太空',icon:'🪐',trays:['⭐👽🚀🌏🔥☀🐄🌙💧🛰'],pages:[0]},
   {name:'植物',icon:'🌷',starter:'🌷',trays:['🌱🌷🌳💧🌧☀❄❤🔥🐟'],pages:[1]},
   {name:'生态',icon:'🐝',trays:['🌱💧☀🐝🐛🍃🥚🍎🔥'],pages:[2]},
-  {name:'深海',icon:'🐳',trays:['💧🐟🐡🐳🐚☀🐛🍞⚡'],pages:[3]},
-  {name:'情绪',icon:'😤',trays:['🙂😠💢😢💧❤🍎🔥😀','🙂🍄❄☀🌙⚡🍯🌹🎈','🙂😠😢😀🔥🧊❤🍎💢'],pages:[4,5]},
+  {name:'深海',icon:'🐟',trays:['💧🐟🐠🦈🐳🐛🌿🐚🫧'+[...oceanTrash].join('')],pages:[3]},
+  {name:'情绪',icon:'😤',starter:'😌',trays:[angerStages.join('')+'💢🍄🌹🎈'],pages:[4,5]},
   {name:'面包',icon:'🍞',trays:['🍞🧈🍳🥩🧀🍎🍫🔥'],pages:[6]}
 ];
 const emotionGroup=labGroups.findIndex(group=>group.pages.includes(5));
@@ -32,16 +34,44 @@ function addFaceRecipes(page,initial,items){
       const result=modules['reactions/ReactionRules'].faceStep(actor,ingredient);
       if(!result)continue;
       faces.add(result);
-      labRules.push({actor,ingredient,result,page,effect:'fusion',duration:520,name:actor+'遇到'+ingredient});
+      labRules.push({actor,ingredient,result,page,effect:'fusion',duration:300,name:actor+'遇到'+ingredient});
     }
   }
 }
-addFaceRecipes(4,'🙂😠😢😀','💢❤💧🍎🔥🍄❄☀🌙⚡🍯🌹🎈🧊');
+addFaceRecipes(4,['🙂','😢',...angerStages],'❤💧🔥🍄❄☀🌙🍯🌹🎈🧊');
+const emotionSizes={'😌':22,'😤':29,'😡':37,'😍':30,'🥰':36,'😭':34};
+for(let i=0;i<angerStages.length-1;i++){
+  labRules.push({actor:angerStages[i],ingredient:'💢',result:angerStages[i+1],
+    page:5,effect:'fusion',duration:360,name:'怒气上升'});
+}
+labRules.push({actor:'😡',ingredient:'💢',result:'💥',page:5,
+  effect:'angerBurst',duration:1140,name:'怒气爆发'});
+// A wave can ignite a face, but a loose 💥 sprite is not a catalyst.
+const angerRelayRule={actor:'😡',ingredient:'💥',result:'💥',group:emotionGroup,
+  effect:'angerBurst',duration:520,name:'红脸被怒气冲击波引爆'};
 for(const rule of labRules){
   rule.group=labGroups.findIndex(group=>group.pages.includes(rule.page));
 }
-labRules.push({actor:'🐌',ingredient:'⚡',group:3,effect:'dash',duration:2400,name:'闪电蜗牛'});
-labRules.push({actor:'🐟',ingredient:'🌿',group:1,result:'🐟',effect:'kelpMeal',name:'鱼吃水草长大'});
+// Register the same feeding rules for named pieces and the lab's emoji trays.
+function registerFishMeal(groups,food,symbol,name){
+  const rule={actor:'fish',ingredient:food,result:'fish',effect:'fishMeal',name,sharedLab:groups};
+  for(const group of groups)labRules.push({...rule,actor:'🐟',ingredient:symbol,result:'🐟',group});
+  return rule;
+}
+const fishMeal=registerFishMeal([1,3],'kelp','🌿','鱼吃水草长大');
+const wormMeal=registerFishMeal([3],'caterpillar','🐛','鱼吃虫子长大');
+function isSmallFish(kind){
+  return kind==='fish'||kind==='🐟'||kind==='🐠';
+}
+labRules.push(
+  {actor:'💩',ingredient:'🫧',result:'🫧',group:3,effect:'bubbleLift',name:'气泡包住垃圾，上浮后消散'}
+);
+for(const [ingredient,name] of [['🐛','虫子'],['🌿','水草']]){
+  labRules.push({actor:'🐠',ingredient,result:'🐠',group:3,effect:'fishMeal',name:'热带鱼吃'+name+'长大'});
+}
+for(const ingredient of ['🐟','🐠']){
+  labRules.push({actor:'🦈',ingredient,result:'🦈',group:3,effect:'hunt',name:'鲨鱼游入，捕食一条鱼后离场'});
+}
 for(const rule of labRules){
   if(rule.actor==='🌱' && ['💧','🌧'].includes(rule.ingredient))rule.aquatic='🌿';
 }
@@ -71,7 +101,7 @@ const faceTerminals=new Set();
 for(const rule of labRules){
   rule.face=labFaces.has(rule.actor);
   if(rule.actor==='🍞')rule.duration=rule.result==='💥'?520:710;
-  if(rule.face && !modules['reactions/ReactionRules'].faceStep(rule.result,rule.ingredient)){
+  if(rule.face && rule.result && rule.ingredient!=='💢' && !modules['reactions/ReactionRules'].faceStep(rule.result,rule.ingredient)){
     faceTerminals.add(rule.result+rule.ingredient);
   }
   if(rule.face && ['🧊','❄'].includes(rule.ingredient)){
@@ -99,13 +129,16 @@ function labResize(p,r){
 }
 function labPush(p,power){
   const {x,y}=p.body.position;
+  pushFrom(x,y,power,p);
+  (reactions.foodBursts??=[]).push({x,y,radius:p.radius,start:physics.timing.timestamp});
+}
+function pushFrom(x,y,power,source){
   for(const q of pieces.values()){
-    if(q===p||q.body.isStatic) continue;
+    if(q===source||q.body.isStatic) continue;
     const dx=q.body.position.x-x,dy=q.body.position.y-y;
     const d=Math.hypot(dx,dy)||1, force=power*Math.max(0,1-d/260);
     if(force) Body.setVelocity(q.body,{x:dx/d*force,y:dy/d*force-force*.48});
   }
-  (reactions.foodBursts??=[]).push({x,y,radius:p.radius,start:physics.timing.timestamp});
 }
 function tapLabPiece(p){
   if(!p||p.reaction) return;
@@ -120,19 +153,37 @@ function tapLabPiece(p){
   }
 }
 function labContact(a,b,recipe){
+  // The fuse can be interrupted by a heart supplied by another active module.
+  if(a.reaction?.rule.effect==='angerBurst'||b.reaction?.rule.effect==='angerBurst'){
+    const [face,item]=a.reaction?.rule.effect==='angerBurst'?[a,b]:[b,a];
+    if(art[item.kind]?.src===art.heart.src && !item.reaction && !item.cooldown && !item.vortex){
+      face.reaction=undefined;
+      reactions.contact(face,item,world,{...labRecipe('😡','❤'),actor:face.kind,ingredient:item.kind});
+    }
+    return true;
+  }
   if(!labSymbols.has(a.kind) && !labSymbols.has(b.kind))return false;
   if(a.reaction||b.reaction||a.meal||b.meal) return true;
+  if(recipe?.effect==='bubbleLift'){
+    if(hydro?.ice?.solid || [a,b].some(p=>p.vortex||p.lift||(p.body===drag?.body&&!preview.hidden)))return true;
+    const target=a.kind==='🫧'?b:a;
+    const start=physics.timing.timestamp;
+    world.remove(target===a?b:a);
+    (hydro.cleanups??=[]).push({...target.body.position,start});
+    world.remove(target);
+    announceReaction(recipe,recipe.result);
+    return true;
+  }
+  if(a.kind==='💢'||b.kind==='💢'){
+    return !recipe || [a,b].some(p=>p.vortex || p.lift || hydro?.ice?.trapped.has(p.body.id) ||
+      (p.body.isStatic && p.body!==drag?.body) || (p.body===drag?.body && !preview.hidden));
+  }
   if(hasLab(0) && spaceContact(a,b))return true;
   if(recipe) return false;
-  // A completed face must not consume lightning or attach to another balloon.
+  // A completed face must not attach to another balloon.
   if(faceTerminals.has(a.kind+b.kind)||faceTerminals.has(b.kind+a.kind))return true;
   const now=physics.timing.timestamp;
   for(const [p,q] of [[a,b],[b,a]]){
-    if(!hasLab(3) && p.kind==='⚡' && q.kind!=='⚡' && !q.body.isStatic){
-      world.remove(p);q.charge=now+2400;
-      Body.setVelocity(q.body,{x:q.body.position.x<width/2?12:-12,y:-11});
-      return true;
-    }
     if(p.kind==='🌵' && q.kind==='🎈'){tapLabPiece(q);return true}
     if(q.body.isStatic) continue;
     if((p.kind==='🌵'||(p.kind==='🍄'&&q.body.position.y<p.body.position.y-12)) && !(q.bounced>now)){
@@ -141,11 +192,6 @@ function labContact(a,b,recipe){
     }
     if(p.kind==='🎈' && !p.load && !['🎈','🌵'].includes(q.kind) && !q.lift){
       p.load=q;q.lift=p;return true;
-    }
-    if((p.kind==='🐡'||p.kind==='🐙') && !(p.bounced>now)){
-      p.bounced=now+2700;
-      if(p.kind==='🐡') labPush(p,9);
-      else {p.ink=now;Body.setVelocity(p.body,{x:2,y:-7});}
     }
   }
   return true;
@@ -174,13 +220,16 @@ function finishLabReaction(p,rule){
   p.born=now;
   p.altitude=undefined;
   p.closed=false;
-  p.popElapsed=55;
   p.orbit=null;
-  p.charge=0;
   p.nextFruit=now+3600;
+  if(rule.group===emotionGroup){
+    delete p.popElapsed;
+    return;
+  }
+  p.popElapsed=55;
   if(hasLab(1))p.pollen=now;
-  const sizes={'😠':27,'😤':34,'😡':43,'🤬':52,'😍':30,'🥰':36,'😭':34,'🪐':35,'☄':16,'🛸':46,'🌳':42,'🦈':35,'🐳':37};
-  const grow=rule.actor===rule.result && '🐥🐟🐛🍄🐡🦈'.includes(p.kind);
+  const sizes={'🪐':35,'☄':16,'🛸':46,'🌳':42};
+  const grow=rule.actor===rule.result && '🐥🐟🐛🍄'.includes(p.kind);
   labResize(p,grow?Math.min(55,p.radius+8):sizes[p.kind]||22);
   if(p.kind==='🛸'){
     delete p.popElapsed;
@@ -332,12 +381,221 @@ function drawGalaxy(scaleY){
   }
   ctx.restore();
 }
+// Grow the collision body with the face so it stays inside the walls.
+function resizeEmotion(p,active,dt){
+  const {rule}=active;
+  if(rule.effect==='angerBurst'){
+    const elapsed=active.elapsed+dt, left=rule.duration-elapsed;
+    active.initialRadius??=p.radius;
+    const peak=Math.max(46,active.initialRadius*1.26);
+    const squeeze=active.chain?90:140;
+    const size=active.initialRadius+(peak-active.initialRadius)*foodEase(elapsed,0,rule.duration*.76);
+    labResize(p,size*(1-.16*foodEase(elapsed,rule.duration-squeeze,rule.duration)));
+    if(left<=(active.chain?230:360) && !active.launched){
+      active.launched=true;
+      const body=p.body;
+      if(!body.isStatic && !p.lift && !reactions.weightless && !hydro?.ice?.trapped.has(body.id) &&
+         body.position.y>height-p.radius*2.3){
+        const lift=(302+Math.min(p.radius*1.96,height*.25)/.36)/60;
+        Body.setVelocity(body,{x:body.velocity.x*.5,y:-lift});
+      }
+    }
+    return;
+  }
+  const target=emotionSizes[rule.result]||22;
+  if(p.radius===target)return;
+  active.initialRadius??=p.radius;
+  const t=(active.elapsed+dt)/rule.duration;
+  const size=active.initialRadius+(target-active.initialRadius)*foodEase(t,.21,.8);
+  if(size!==p.radius)labResize(p,size);
+}
+function drawAngerFuse(p,scaleY){
+  const {elapsed,rule,offset,foodRadius,chain}=p.reaction;
+  const t=elapsed/rule.duration,pull=foodEase(elapsed,0,chain?135:210);
+  const heat=reducedMotion.matches?0:pull*(.6+3.5*t*t);
+  const r=p.radius, side=p.body.position.x>width-r*1.4?-1:1;
+  if(chain && !reducedMotion.matches && elapsed<200){
+    const pulse=elapsed/200;
+    ctx.save();
+    ctx.globalAlpha*=1-pulse;
+    ctx.strokeStyle='#ff9b28';
+    ctx.lineWidth=4*(1-pulse);
+    ctx.beginPath();ctx.arc(0,0,r*(1+1.1*pulse),0,Math.PI*2);ctx.stroke();
+    ctx.restore();
+  }
+  ctx.translate(heat*Math.sin(elapsed*.085),heat*.71*Math.sin(elapsed*.103));
+  ctx.save();
+  ctx.rotate(p.body.angle*(1-pull)+Math.sin(elapsed*.046)*heat*.017);
+  ctx.shadowColor='#ff5026';ctx.shadowBlur=heat*4;
+  stamp(p.kind,r);
+  ctx.restore();
+  const dy=p.body.position.y<r*1.4*scaleY ? .64 : -.69;
+  ctx.translate(offset.x*(1-pull)+side*r*.72*pull,offset.y*(1-pull)/scaleY+dy*r*pull);
+  ctx.rotate(.22*side*pull);
+  stamp('💢',foodRadius*(1-pull)+r*pull*(.37+heat*.012*Math.sin(elapsed*.018)));
+}
+// All descendants share one limit and timeline, even if the wave forks.
+function igniteFromWave(p,w,now,dx,dy,d){
+  if(!w.chain.remaining || p.cooldown || (p.kind!=='😡' && p.kind!=='angry'))return false;
+  const fireAt=Math.max(now+angerRelayRule.duration,w.chain.nextBurst);
+  w.chain.nextBurst=fireAt+210;
+  w.chain.remaining--;
+  p.sleepRemaining=0;
+  p.reaction={
+    rule:{...angerRelayRule,actor:p.kind,duration:fireAt-now},
+    elapsed:0,chain:w.chain,depth:w.depth+1,
+    offset:{x:-dx/d*p.radius,y:-dy/d*p.radius},foodRadius:p.radius*.4
+  };
+  return true;
+}
+function burstAnger(face,now,active){
+  const {x,y}=face.body.position;
+  const {chain={remaining:4,nextBurst:0},depth=0}=active;
+  const strength=.82**depth;
+  const r=face.radius*Math.sqrt(strength);
+  const range=Math.max(width*.47,22*19)*strength;
+  world.remove(face);
+  (reactions.angerWaves??=[]).push({x,y,r,start:now,range,strength,chain,depth,hit:new WeakSet()});
+  if(!hydro || hydro.ice?.solid || !hasStandingWater())return;
+  const pool=reactions.water.mainPool, surface=waterline(pool,x,now);
+  if(y<surface-22*6)return;
+  hydro.impacts.push({x,time:now,strength:18*strength});
+  const splash=pool.take(x,Math.min(145*strength,pool.volume*.1));
+  if(splash>0)for(let i=-7;i<=7;i++){
+    reactions.water.launch(pool,x,surface-3,splash/15,i*.056,-.68+Math.abs(i)*.04);
+  }
+}
+function angerFront(wave,age){
+  return wave.range*(1-(1-Math.min(1,age/620))**2);
+}
+function shakeAngerScene(now){
+  if(reducedMotion.matches || !reactions.angerWaves?.length)return;
+  const wave=reactions.angerWaves.at(-1);
+  const age=now-wave.start;
+  if(age>=260)return;
+  const dx=-5*wave.strength*Math.sin(age*.074)*(1-age/260);
+  ctx.translate(dx,dx*.57);
+}
+// Adapt the archive's paintMood shock to the simulation clock and canvas scale.
+function drawAngerWaves(now,scaleY){
+  if(!reactions.angerWaves?.length)return;
+  const g=ctx,TAU=2*Math.PI,disc=weatherDot;
+  const smooth=t=>foodEase(t,0,1);
+  const noise=k=>{
+    const a=Math.sin(k*115.7+1.27)*43758.5453;
+    return a-Math.floor(a);
+  };
+  function arc(x,y,r,color,width,start=0,length=TAU){
+    g.strokeStyle=color;g.lineWidth=width;
+    g.beginPath();g.arc(x,y,r,start,start+length);g.stroke();
+  }
+  function shape(pts,color){
+    g.fillStyle=color;g.beginPath();
+    for(const [x,y] of pts)g.lineTo(x,y);
+    g.closePath();g.fill();
+  }
+  function line([[x,y],[xx,yy]],color,width){
+    g.strokeStyle=color;g.lineWidth=width;
+    g.beginPath();g.moveTo(x,y);g.lineTo(xx,yy);g.stroke();
+  }
+  for(const e of reactions.angerWaves){
+    const {x,y,r}=e,age=now-e.start,v=Math.min(1,age/840),u=1-(1-v)**2;
+    const front=angerFront(e,age),strength=1-foodEase(age,0,640);
+    g.save();
+    g.lineCap='round';
+    g.globalAlpha*=1-foodEase(v,.5,1);
+    if (strength > 0) {
+      g.save()
+      g.globalAlpha *= strength * (reducedMotion.matches ? .4 : 1)
+      arc(x, y, front, '#ff8544', 3 + 9 * strength)
+      arc(x, y, front * 0.94, '#ffcf4f', 2 + 3 * strength)
+      for (let j = 0; j < 12; j++)
+        arc(x, y, front * 0.81, '#ffae52', 1 + 4 * strength, 0.31 + (j * TAU) / 12, 0.25)
+      g.restore()
+    }
+    g.translate(x,y)
+    g.scale(1,scaleY)
+    g.translate(-x,-y)
+    if(reducedMotion.matches){
+      g.translate(x,y)
+      stamp('💢',r)
+      g.restore()
+      continue
+    }
+    for (let i = 0; i < 13; i++) {
+      const a = (i * TAU) / 13,
+        d = r * (0.5 + u * (1.24 + noise(i) * 0.77)),
+        b = r * (0.43 + 0.37 * noise(i + 14)) * (1 - v)
+      disc(x + Math.cos(a) * d, y + Math.sin(a) * d - v * r, b, '#f8c68d')
+      disc(x + Math.cos(a) * d, y + Math.sin(a) * d - v * r, b * 0.8, '#fff1cb')
+    }
+    for (let j = 0; j < 3; j++) {
+      const k = r * (0.5 + 1.2 * smooth(v / 0.19)) * (1 - smooth((v - 0.14) / 0.46)) * (1 - j * 0.25)
+      const pts = []
+      for (let i = 0; i < 26; i++) {
+        const a = (i * TAU) / 26 + 0.07 * j,
+          b = k * (i % 2 ? 0.88 : 1.38 + noise(i) * 0.64)
+        pts.push([x + Math.cos(a) * b, y + Math.sin(a) * b])
+      }
+      shape(pts, ['#fa4b26', '#ffac28', '#fff383'][j])
+    }
+    for (let i = 0; i < 24; i++) {
+      const a = (i * TAU) / 24 + 0.17,
+        d = r * (0.48 + u * (2.1 + noise(i + 8) * 3.15)),
+        dx = Math.cos(a),
+        dy = Math.sin(a)
+      const xx = x + dx * d,
+        yy = y + dy * d + r * v * v * 1.12
+      line(
+        [
+          [xx, yy],
+          [xx + dx * r * 0.43 * (1 - v), yy + dy * r * 0.43 * (1 - v)],
+        ],
+        ['#f44832', '#ffa228', '#e8501c'][i % 3],
+        Math.max(1, r * 0.16 * (1 - v)),
+      )
+    }
+    g.restore();
+  }
+}
+function advanceAngerWaves(now){
+  if(!reactions.angerWaves?.length)return;
+  reactions.angerWaves=reactions.angerWaves.filter(w=>{
+    const age=now-w.start;
+    if(age>=840)return false;
+    if(age>640)return true;
+    const front=angerFront(w,age);
+    for(const p of pieces.values()){
+      const {body}=p;
+      if(w.hit.has(p)||body.isStatic||p.reaction||p.meal||p.lift||p.vortex||p.hole||p.ascent||
+         p.castFlight||p.rod||p.orbit||p.kind==='🛸'||hydro?.ice?.trapped.has(body.id))continue;
+      const dx=body.position.x-w.x,dy=body.position.y-w.y,d=Math.hypot(dx,dy)||1;
+      if(d>w.range || d>front+p.radius)continue;
+      w.hit.add(p);
+      // Let a newly lit face recoil slightly without flinging it across the arena.
+      const ignited=igniteFromWave(p,w,now,dx,dy,d);
+      const force=(18*(1-d/w.range)**.67+2)*w.strength*(ignited ? .16 : 1);
+      const lift=body.position.y>height-p.radius*2.8?-.94:dy/d*.77-.48;
+      p.rooted=false;
+      Body.setVelocity(body,{
+        x:Math.max(-21.8,Math.min(21.8,body.velocity.x*.45+(dx/d||.2)*force)),
+        y:Math.max(-20,Math.min(10.8,body.velocity.y*.3+lift*force))
+      });
+    }
+    return true;
+  });
+}
 function stepLab(now){
+  advanceAngerWaves(now);
   const list=[...pieces.values()];
   const free=p=>pieces.has(p.body.id)&&!p.reaction&&!p.body.isStatic;
   const galaxy=galaxyActive();
   const pool=reactions.water.mainPool;
   updateLabParticles(pool,now);
+  if(hasLab(3)){
+    updateSurfaceWhales(pool,now);
+    if(hydro.cleanups)hydro.cleanups=hydro.cleanups.filter(item=>now-item.start<1300);
+  }
   if(hasLab(1)) gardenGestures(now);
   const near=(p,types,limit)=>list.find(q=>q!==p&&types.includes(q.kind)&&pieces.has(q.body.id)&&
     Matter.Vector.magnitude(Matter.Vector.sub(q.body.position,p.body.position))<limit);
@@ -349,6 +607,10 @@ function stepLab(now){
       continue;
     }
     if(!free(p)||p.sleepRemaining||p.reaction?.rule.effect==="sleep"){p.orbit=null;p.altitude=undefined;continue}
+    if(p.sharkPass){
+      if(!hydro.ice?.solid)advanceSharkPass(p,pool,now);
+      continue;
+    }
     if(hasLab(1) && k==='🌳' && r<40 && !p.grown){
       p.grown=true;labResize(p,42);p.popElapsed=60;
     }
@@ -356,6 +618,15 @@ function stepLab(now){
     const age=now-(p.born??=now);
     const phase=body.id+now*.003;
     const move=(vx,vy)=>Body.setVelocity(body,{x:vx,y:vy});
+    if(k==='🫧' && hasStandingWater() && !hydro.ice?.solid && !p.lift){
+      if(y+r<pool.surface(x)||y<=r+1){
+        world.remove(p);
+      }else{
+        move(.6*Math.sin(phase*2),-2.15+.24*Math.cos(phase));
+        Body.setAngularVelocity(body,.012*Math.sin(phase));
+      }
+      continue;
+    }
     if(k==='🛸'){updateLabSaucer(p,list,now);continue}
     if(p.lift && (!pieces.has(p.lift.body.id)||p.lift.kind!=='🎈')) p.lift=null;
     if(k==='🎈'){
@@ -368,7 +639,6 @@ function stepLab(now){
       continue;
     }
     if(p.lift)continue;
-    if(p.charge>now && body.speed>0) Body.setSpeed(body,12);
     if(k==='☄'){
       recordCometTrail(p,now);
       if(x<r+4||x>width-r-4||y<r+4||y>height-r-4){
@@ -386,14 +656,15 @@ function stepLab(now){
       move(body.velocity.x*.96,Math.max(-4,Math.min(4,(target-y)*.06))-.28);
       Body.setAngularVelocity(body,body.angularVelocity*.94);
     }
-    if(k==='🤬' && age>2000 && !p.emotionBurst){
-      p.emotionBurst=true;labPush(p,16);p.popElapsed=0;
-    }
     if(k==='🥰' && age>1300 && !p.emotionBurst){
       p.emotionBurst=true;p.popElapsed=0;
       for(let i=-2;i<=2 && pieces.size<55;i++)Body.setVelocity(world.spawn(x,y,'❤').body,{x:i*4,y:-9+Math.abs(i)});
     }
     if(k==='💥' && age>2200 && p.exploded){world.remove(p);continue}
+    if(k==='🐳' && y+r>=pool.surface(x) && startSurfaceWhale(now,p)){
+      world.remove(p);
+      continue;
+    }
     labWaterMotion(p,now,pool);
     if(hasLab(1)) gardenStep(p,now);
     if(!hasLab(1) && k==='🌳' && y>height-r-5 && now>p.nextFruit && pieces.size<45){
@@ -419,10 +690,147 @@ function stepLab(now){
     if('🍁🍂🍃'.includes(k)&&!p.wet&&y<height-r-4)move(1.3*Math.sin(phase),1.1);
   }
 }
-const labSwimmers=new Set([...'🐟🐡🐠🐳🐙🦈']);
-const labSinkers=new Set([...'🐚🪸🪨🌳🌲🌴🌵🪾🪴🌿🍄💧🪷']);
+const labSinkers=new Set([...'🐚🪸💩🪨🌳🌲🌴🌵🪾🪴🌿🍄💧🪷']);
 function labFloats(kind){
-  return !labSwimmers.has(kind)&&!labSinkers.has(kind);
+  return !isSmallFish(kind) && kind!=='🦈' && kind!=='🫧' && !labSinkers.has(kind);
+}
+function drawSeaEffects(now,sy){
+  for(const c of hydro.cleanups??[]){
+    const t=now-c.start, rise=foodEase(t,60,1070), pop=foodEase(t,1040,1300);
+    const surface=hasStandingWater()?reactions.water.mainPool.surface(c.x):-32;
+    const y=c.y+(Math.min(c.y-35,surface-10)-c.y)*rise;
+    const r=20+10*foodEase(t,0,220)+13*pop;
+    ctx.save();
+    ctx.translate(c.x+Math.sin(rise*7)*12,y);
+    ctx.scale(1,sy);
+    ctx.globalAlpha*=1-pop;
+    ctx.fillStyle='#ecfcff88';ctx.strokeStyle='#60c6ed';ctx.lineWidth=2.4;
+    ctx.beginPath();ctx.arc(0,0,r,0,Math.PI*2);ctx.fill();ctx.stroke();
+    ctx.lineCap='round';ctx.strokeStyle='#fff';ctx.lineWidth=4;
+    ctx.beginPath();ctx.arc(0,0,r-5,3.6,4.4);ctx.stroke();
+    stamp('💩',17*(1-pop));
+    ctx.restore();
+  }
+}
+function startSharkPass(shark){
+  const others=[...pieces.values()];
+  const other=others.find(p=>p.sharkPass);
+  const fish=others.find(p=>isSmallFish(p.kind));
+  // Enter from the far bank so there is room to approach before the bite.
+  const dir=other ? -other.direction : fish ? (fish.body.position.x<width/2?-1:1) : (Math.random()<.5?-1:1);
+  const lane=dir>0 ? .38 : .66;
+  const x=dir>0?-shark.radius-3:width+shark.radius+3;
+  const surface=reactions.water.mainPool.surface(x);
+  shark.sharkPass={elapsed:0,lane,fed:false};
+  shark.direction=dir;
+  shark.body.collisionFilter.mask=0;
+  Body.setPosition(shark.body,{x,y:Math.min(height-shark.radius,surface+(height-surface)*lane)});
+}
+function sharkPrey(shark,pool,now){
+  if(!hasStandingWater())return null;
+  let nearest=null,range=Infinity;
+  const {x,y}=shark.body.position;
+  for(const fish of pieces.values()){
+    if(!isSmallFish(fish.kind) || fish.meal || fish.reaction || fish.vortex || fish.lift ||
+       fish.body.isStatic || fish.hookedUntil>now || fish.freeFallUntil>now)continue;
+    const pos=fish.body.position;
+    if(pos.y+fish.radius*.5<pool.surface(pos.x) || (pos.x-x)*shark.direction<0)continue;
+    const distance=Math.hypot(pos.x-x,pos.y-y);
+    if(distance<range){nearest=fish;range=distance}
+  }
+  return nearest;
+}
+function advanceSharkPass(shark,pool,now){
+  const {body,radius:r,direction:dir,sharkPass:pass}=shark;
+  const {x,y}=body.position;
+  pass.elapsed+=step;
+  const surface=pool.surface(x);
+  const depth=height-surface;
+  const cruise=surface+depth*(pass.lane+.065*Math.sin(pass.elapsed*.003));
+  const ready=pass.elapsed>=1150;
+  const prey=ready && !pass.fed &&  pass.elapsed<6200 && sharkPrey(shark,pool,now);
+  let speed=shark.meal?65:!ready?125:prey?285:215;
+  if(prey){
+    const pos=prey.body.position;
+    const gap=(pos.x-x)*dir;
+    if(Math.hypot(gap,pos.y-y)<r+prey.radius+4 && y+r*.5>=surface){
+      pass.fed=true;
+      feedFish(shark,prey,sceneRecipe(shark.kind,prey.kind));
+      speed=65;
+    }else if(gap<r+prey.radius+16){
+      speed=55;
+    }
+  }
+  const target=Math.min(height-r,Math.max(surface+r*.46,prey?prey.body.position.y:cruise));
+  const dy=Math.max(-3.8,Math.min(3.8,(target-y)*.105));
+  const nextX=x+dir*speed*step/1000;
+  Body.setPosition(body,{x:nextX,y:y+dy});
+  Body.setVelocity(body,{x:0,y:-.28});
+  Body.setAngularVelocity(body,0);
+  const tilt=-dy*.095+.045*Math.sin(pass.elapsed*.008);
+  Body.setAngle(body,body.angle+(tilt-body.angle)*.17);
+  if(dir>0 ? nextX>width+r+3 : nextX<-r-3)world.remove(shark);
+}
+const whaleVisitTime=5800;
+const oceanLimits=new Map([['🦈',2],['🐳',1]]);
+function oceanAtLimit(kind,converting=null){
+  const limit=oceanLimits.get(kind);
+  if(!limit)return false;
+  let count=kind==='🐳' && hydro?.whales?.length ? 1 : 0;
+  for(const p of pieces.values())if(p.kind===kind && p!==converting)count++;
+  // A visitor carried by the UFO still needs a slot when it returns.
+  const flight=antenna?.flight;
+  if(flight){
+    const waiting=flight.products?.slice(flight.released)??flight.cargo;
+    for(const item of waiting)if(item.kind===kind)count++;
+  }
+  return count>=limit;
+}
+function refreshOceanSlot(kind){
+  if(oceanLimits.has(kind))refreshSlots[slots.indexOf(kind)]?.();
+}
+function startSurfaceWhale(now,converting=null){
+  if(!hasStandingWater() || hydro.ice?.solid || oceanAtLimit('🐳',converting))return false;
+  hydro.whales=[{start:now,dir:Math.random()<.5?1:-1,jets:0}];
+  refreshOceanSlot('🐳');
+  return true;
+}
+function surfaceWhalePose(whale,pool,now){
+  const u=(now-whale.start)/whaleVisitTime;
+  const progress=u+.085*Math.sin(u*Math.PI*2);
+  const r=103;
+  const x=(whale.dir>0?progress:1-progress)*(width+2*r)-r;
+  const rise=foodEase(u,.26,.44)-foodEase(u,.58,.78);
+  const y=Math.min(height-r*.63,pool.surface(x)+r*.2)-rise*r*.35+4*Math.sin(u*18);
+  return {x,y,r,rise};
+}
+function updateSurfaceWhales(pool,now){
+  if(!hydro.whales?.length)return;
+  hydro.whales=hydro.whales.filter(w=>now-w.start<whaleVisitTime && hasStandingWater());
+  if(!hydro.whales.length)refreshOceanSlot('🐳');
+  for(const w of hydro.whales){
+    if(hydro.ice?.solid || w.jets>=5 || now-w.start<2450+w.jets*105)continue;
+    const {x,y,r}=surfaceWhalePose(w,pool,now);
+    const nozzle=x+w.dir*r*.55,top=y-r*.75;
+    const splash=pool.take(nozzle,Math.min(64,pool.volume*.015));
+    const speed=Math.min(.56,Math.sqrt(.0038*Math.max(0,top-7)));
+    for(let i=-4;i<=4;i++){
+      reactions.water.launch(pool,nozzle,top,splash/9,i*.052+(Math.random()-.5)*.03,
+        -speed*(1-Math.abs(i)*.07));
+    }
+    if(!w.jets)hydro.impacts.push({x:nozzle,time:now,strength:9});
+    w.jets++;
+  }
+}
+function drawSurfaceWhales(scaleY){
+  if(!hydro?.whales?.length || hydro.ice?.solid)return;
+  for(const w of hydro.whales){
+    const {x,y,r,rise}=surfaceWhalePose(w,reactions.water.mainPool,physics.timing.timestamp);
+    ctx.save();ctx.translate(x,y);ctx.scale(-w.dir,scaleY);
+    ctx.rotate(.035*rise);
+    stamp('🐳',r);
+    ctx.restore();
+  }
 }
 function updateLabParticles(pool,now){
   if(drag && preview.hidden && pool.volume>0 && now>=(drag.nextWake||0)){
@@ -442,7 +850,7 @@ function updateLabParticles(pool,now){
     const surface=waterline(pool,d.x,now);
     if (d.tear ? d.y<surface : d.y>surface) return t<3;
     if(d.tear){
-      hydro.target=Math.min(pool.capacity,hydro.target+690);
+      hydro.target=Math.min(hydro.capacity,hydro.target+690);
       hydro.drainAt=now+60000;
       hydro.impacts.push({time:now,x:d.x,strength:3.5});
     }
@@ -475,14 +883,11 @@ function labWaterMotion(p,now,pool){
     Body.setVelocity(body,{x:.45*Math.sin(phase),y:Math.max(-3,Math.min(3,(target-y)*.12))-.28});
     Body.setAngle(body,.08*Math.sin(phase));Body.setAngularVelocity(body,0);
   }
-  if(!labSwimmers.has(k)||y<surface||depth<2*r)return;
+  if(!isSmallFish(k) || hydro.ice?.solid || y<surface || depth<2*r)return;
   if(!p.direction||x<r+10||x>width-r-10)p.direction=x<width/2?1:-1;
-  const speed={'🐟':1.85,'🐡':.8,'🐠':2.15,'🐳':1.2,'🐙':.58,'🦈':3.2}[k];
-  const layer=k==='🐙' ? .8 : k==='🐳' ? .24 : .5;
-  const target=surface+r+(depth-2*r)*(layer+Math.min(layer,1-layer)*.83*Math.sin(phase*.71));
-  const pulse=k==='🐙'?Math.sin(phase*2)**6:0;
-  const vy=Math.max(-2.6,Math.min(2.6,(target-y)*.065-pulse));
-  Body.setVelocity(body,{x:p.direction*speed*(1+.22*Math.sin(phase*2)),y:vy-.28});
+  const target=surface+r+(depth-2*r)*(.5+.415*Math.sin(phase*.71));
+  const vy=Math.max(-2.6,Math.min(2.6,(target-y)*.065));
+  Body.setVelocity(body,{x:p.direction*1.85*(1+.22*Math.sin(phase*2)),y:vy-.28});
   Body.setAngle(body,p.direction*vy*.07+.06*Math.sin(phase*3));
   Body.setAngularVelocity(body,0);
   if(!reducedMotion.matches && !(p.breathe>now) && hydro.spray.length<90){
@@ -490,23 +895,6 @@ function labWaterMotion(p,now,pool){
     const x0=x+p.direction*.65*r;
     hydro.spray.push({x0,x:x0,y0:y,y,start:now,speed:85+Math.random()*55});
   }
-  if(k==='🐳' && y<=surface+2*r && !(p.spout>now)){
-    p.spout=now+2900;
-    const spray=pool.take(x,Math.min(120,pool.volume));
-    hydro.impacts.push({time:now,x,strength:7});
-    for(let i=-7;i<=7;i++)reactions.water.launch(pool,x,surface-3,spray/15,i*.025,-.75+Math.abs(i)*.029);
-  }
-}
-function drawLabWater(pool,now){
-  ctx.save();
-  ctx.clip();
-  ctx.strokeStyle='#ffffffa6';ctx.lineWidth=1.6;
-  for(let i=0;i<18;i++){
-    const x=(width+i*137+14*Math.sin(now*.001+i))%width;
-    const y=waterline(pool,x,now)+5+i%3*4;
-    ctx.beginPath();ctx.moveTo(x,y);ctx.quadraticCurveTo(x+12,y+2,x+20+i%5*4,y-1);ctx.stroke();
-  }
-  ctx.restore();
 }
 const cometLifetime=270;
 function recordCometTrail(p,now){
@@ -561,7 +949,7 @@ function drawLab(){
   for(const d of hydro.spray||[]){
     if(d.tear)weatherDot(d.x,d.y,3.4,'#54b6eb');
     else {
-      ctx.save();ctx.strokeStyle='#ffffffbb';ctx.lineWidth=1.3;
+      ctx.save();ctx.strokeStyle='#5cb7e6aa';ctx.lineWidth=1.3;
       ctx.beginPath();ctx.arc(d.x,d.y,1.8+(now-d.start)*.001,0,Math.PI*2);ctx.stroke();ctx.restore();
     }
   }
@@ -573,19 +961,6 @@ function drawLab(){
     if(p.load){
       const q=p.load.body.position;
       ctx.strokeStyle='#bb977d';ctx.lineWidth=1.5;ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(q.x,q.y);ctx.stroke();
-    }
-    if(p.kind==='🤬' || p.kind==='🥰'){
-      for(let i=0;i<5;i++){
-        const a=now*.003+i*Math.PI*.4;
-        ctx.save();
-        ctx.translate(x+Math.cos(a)*(p.radius+11),y+Math.sin(a)*(p.radius+11));
-        stamp(p.kind==='🤬'?'💢':'❤',7+2*Math.sin(a*3));
-        ctx.restore();
-      }
-    }
-    if(now-p.ink<1550) weatherDot(x,y,75,'rgba(59,37,87,'+.6*(1-(now-p.ink)/1550)+')');
-    if(p.kind!=='☄' && p.charge>now){
-      for(let i=1;i<8;i++)weatherDot(x-i*p.body.velocity.x*.7,y-i*p.body.velocity.y*.7,10-i,'#ffb34c88');
     }
     ctx.restore();
   }
@@ -702,9 +1077,23 @@ function drawSaucerExits(scaleY){
     ctx.restore();
   }
 }
-function drawLabFusion(piece,t){
+function drawLabFusion(piece,t,scaleY=1){
   const {body,radius,reaction}=piece;
   const {rule,offset,foodRadius}=reaction;
+  if(rule.group===emotionGroup){
+    const pull=foodEase(t,0,.6), reveal=foodEase(t,.35,.73);
+    ctx.save();
+    ctx.translate(offset.x*(1-pull),offset.y*(1-pull)/scaleY);
+    const r=foodRadius*(1-.4*pull);
+    stamp(rule.ingredient,r,r,1-reveal);
+    ctx.restore();
+    ctx.rotate(body.angle);
+    const bounce=reducedMotion.matches?0:.06*Math.sin(Math.PI*foodEase(t,.55,1));
+    const size=radius*(1+bounce);
+    stamp(piece.kind,size,size,1-reveal);
+    stamp(rule.result,size,size,reveal);
+    return;
+  }
   if(rule.actor==='🍞')return drawBreadFusion(piece,t);
   if(rule.result==='🛸'){
     const pull=foodEase(t,0,.58),appear=foodEase(t,.42,.78);
@@ -1020,15 +1409,8 @@ function paintGravity(p,now){
 
 const gardenFlowers=new Set([...'🌷🌻🌹🌸🪷','tulip']);
 function tapGarden(p){
-  const now=physics.timing.timestamp;
-  if(p.kind==='🌧'){
-    const {x,y}=p.body.position;
-    weatherState().queue.push({kind:'rain_cloud',age:0,x,y,hits:new Set()});
-    world.remove(p);return true;
-  }
-
   if(gardenFlowers.has(p.kind)){
-    p.closed=!p.closed;p.popElapsed=0;p.pollen=now;
+    p.closed=!p.closed;p.popElapsed=0;p.pollen=physics.timing.timestamp;
     return true;
   }
   return false;
@@ -1045,12 +1427,8 @@ function gardenGestures(now){
 }
 function gardenStep(p,now){
   const {body,kind:k,radius:r}=p;
-  const {x,y}=body.position;
+  const {y}=body.position;
   const rain=reactions.weather?.scene;
-  if(k==='🌧'){
-    Body.setVelocity(body,{x:.35*Math.cos(now*.001),y:(65-y)*.05-.28});
-    Body.setAngle(body,0);Body.setAngularVelocity(body,0);
-  }
   if(k==='🥀' && rain?.kind==='rain_cloud' && !rain.hits.has(body.id) && rain.age>400+(body.id%7)*140){
     rain.hits.add(body.id);
     p.kind='🌷';p.popElapsed=0;p.pollen=now;labResize(p,22);
