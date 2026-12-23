@@ -8,9 +8,11 @@ let physics;
 let pieces = new Map();
 const art = {};
 artwork.zzz=['睡眠','1f4a4'];
+artwork['🐝']=['蜜蜂','1f41d'];
 for (const symbol of labSymbols) {
   artwork[symbol]=[symbol,[...symbol].map(c=>c.codePointAt(0).toString(16)).join('-')];
 }
+artwork['🦋'][0]='蝴蝶';
 function loadArt(key, file) {
   const image = new Image();
   image.src = 'twemoji/' + file + '.svg';
@@ -200,6 +202,9 @@ function collide({pairs}) {
     const other=spirit===a ? b : a;
     const previousReaction=other.reaction;
     reactions.contact(a,b,world,seedRecipe(recipe));
+    if(pieces.size<before && recipe?.effect==='steam' && isWaterDrop(recipe.ingredient)){
+      evaporateWater();
+    }
     if (spirit && !previousReaction && other.reaction) spirit.idleMs=0;
     if (pieces.size < before && reactions.weather?.scene?.kind==='rain_cloud') {
       const active=a.reaction || b.reaction;
@@ -213,7 +218,7 @@ function collide({pairs}) {
 }
 
 let slots = ['money','nothing','greedy','flyingMoney','jar','tornado'];
-const regularSlots = ['chick','caterpillar','fire','corn','hungry','egg','sun','moon'];
+const regularSlots = ['chick','caterpillar','fire','corn','hungry','egg','bread','sun','moon'];
 const emergeRule = {actor:'hatchingChick',ingredient:'tap',effect:'emerge',
   result:'chick',duration:740,name:'轻点破壳'};
 const weatherSlots = ['jar','cloud','water','snowflake','sun','lightning','fire','slightSmile','ghost','seedling','ice'];
@@ -237,7 +242,19 @@ const extraSleepRules=['cat','turtle','ox','cow','horse','zebra','alien','🐝',
   actor,ingredient:'moon',effect:'sleep',duration:760,name:artwork[actor][0]+'入睡'
 }));
 const sleepers=new Map([findRecipe('chick','moon'),...extraSleepRules].map(rule=>[art[rule.actor].src,rule]));
+// The emotion tray can supply a Unicode face instead of a named chicken-tray piece.
+const sandwichFaces=new Map();
+for(const actor of labFaces){
+  const next=modules['reactions/ReactionRules'].faceStep(actor,'🥪');
+  if(!next)continue;
+  sandwichFaces.set(actor,{actor,ingredient:'sandwich',effect:'eat',duration:880,
+    result:next==='😄'?'happy':'satisfied',name:'吃三明治'});
+}
 function sceneRecipe(a,b) {
+  if(a==='sandwich'||b==='sandwich'){
+    const face=a==='sandwich'?b:a;
+    return sandwichFaces.get(face)||findRecipe(a,b);
+  }
   const moon=art[a]?.src===art.moon.src?a:art[b]?.src===art.moon.src?b:null;
   if(moon){
     const actor=moon===a?b:a;
@@ -256,10 +273,12 @@ function sceneRecipe(a,b) {
       if(x===a && y===b)return rule;
       return {...rule,actor:rule.actor===x?a:b,ingredient:rule.actor===x?b:a};
     }
-    if(!activeThemes.size)return;
-    const first=sharedKinds.get(art[a]?.src)||a, second=sharedKinds.get(art[b]?.src)||b;
+    if(regular && !activeThemes.size)return;
+    const names=regular?sharedKinds:randomSharedKinds;
+    const first=names.get(art[a]?.src)||a, second=names.get(art[b]?.src)||b;
     if(first!==a || second!==b){
-      const mapped=hydroRecipe(first,second,false);
+      const mapped=(!regular && ghostRules.find(r=>(r.actor===first && r.ingredient===second) ||
+        (r.actor===second && r.ingredient===first))) || hydroRecipe(first,second,false);
       if(mapped)return {...mapped,actor:mapped.actor===first?a:b,ingredient:mapped.actor===first?b:a};
     }
   }
@@ -363,6 +382,11 @@ function dissolveDrop(piece,pool,now,surface) {
   }
   world.remove(piece);
 }
+function evaporateWater(){
+  if(!hydro||hydro.ice?.solid||!hasStandingWater())return;
+  // One flame consumes five percentage points of the full chamber height.
+  hydro.fireLoss=Math.min(hydro.target,hydro.fireLoss+width*height*.05);
+}
 function surfaceReaction(piece,pool,now){
   const {body,kind,radius}=piece;
   if(piece.cooldown || piece.lift || (body===drag?.body && !preview.hidden))return false;
@@ -371,7 +395,7 @@ function surfaceReaction(piece,pool,now){
   const {x,y}=body.position;
   const surface=waterline(pool,x,now);
   if(hasStandingWater() && y+radius>=surface){
-    // The ripple and rising steam are visual only. Neither moves water out of the pool.
+    evaporateWater();
     hydro.impacts.push({x,time:now,strength:6});
     hydro.steam.push({x,y:surface,r:radius,start:now,phase:body.id});
     world.remove(piece);
@@ -418,7 +442,12 @@ function updateHydrology(now) {
     }
   }
   const previousFlood=hydro.flood;
-  if(hasLab(3) && !frozen)updateOceanFlood(pool,now);
+  if(hydro.fireLoss>0&&!frozen){
+    const loss=hydro.fireLoss<width*.02?hydro.fireLoss:hydro.fireLoss*(1-Math.exp(-step/100));
+    hydro.target=Math.max(0,hydro.target-loss);
+    hydro.fireLoss=Math.min(hydro.target,hydro.fireLoss-loss);
+  }
+  if(hasLab(oceanGroup) && !frozen)updateOceanFlood(pool,now);
   if (frozen || hydro.flood>0) hydro.drainAt+=step;
   else if (now>=hydro.drainAt) hydro.target = Math.max(0,hydro.target-hydro.capacity*step/90000);
   // Only the surge may exceed the normal water limit. Cleanup leaves the original water.
@@ -642,8 +671,35 @@ function drawFishingLines(scaleY) {
   ctx.restore();
 }
 const spaceSlots = ['dish','ufo','ox','cow','chick','egg','horse','slightSmile','moon'];
-const randomKinds = [...new Set([...baseKinds,...regularSlots,...spaceSlots,...hydroSlots,...weatherSlots,...Object.keys(weatherTypes)])];
-const openingKinds = randomKinds.filter(kind=>kind!=='dish' && kind!=='ufo');
+const soloResults = {
+  chick:['egg'], egg:['chick'], ox:['cow'], cow:['milk'], horse:['zebra'], slightSmile:['alien','robot']
+};
+const previewThemes=[
+  ['#choose','regular',regularSlots,[]],
+  ['#choose-dish','space',spaceSlots,['ufo',...Object.values(soloResults).flat()]],
+  ['#choose-hydro','hydro',hydroSlots,[]],
+  ['#choose-weather','weather',weatherSlots,[]],
+  ['#choose-ghost','ghost',ghostSlots,[]],
+  ['#choose-money','money',moneySlots,[]]
+];
+// One draw per artwork. Generated products are aliases, never extra draw tickets.
+function uniqueInputs(kinds){
+  const items=new Map();
+  for(const kind of kinds){
+    const key=art[kind].src;
+    if(!items.has(key)||!labSymbols.has(kind))items.set(key,kind);
+  }
+  return items;
+}
+// These two recipe inputs have neither a regular tray button nor a producer.
+const randomIngredients=['🐝','🍯'];
+const randomKinds=[...uniqueInputs([...baseKinds,...previewThemes.flatMap(t=>t[2]),
+  ...Object.keys(weatherTypes),...labGroups.flatMap(g=>[...g.trays.join('')]),...randomIngredients]).values()];
+const randomSharedKinds=uniqueInputs([...modules['reactions/ReactionRules'].reactionRules.flatMap(r=>[r.actor,r.ingredient]),
+  ...randomKinds.filter(k=>!labSymbols.has(k))]);
+randomSharedKinds.set(art['🐠'].src,'fish');
+const openingKinds = randomKinds.filter(kind=>kind!=='dish' && kind!=='ufo' && !oceanLimits.has(kind));
+const randomOptions=()=>randomKinds.filter(k=>!slots.includes(k)&&!oceanAtLimit(k));
 function updateMoney(now) {
   const flying = [];
   const chasers = [];
@@ -700,18 +756,15 @@ let antenna = null;
 function startWater() {
   const pool=reactions.water.mainPool;
   pool.maxDepth=height*.7;
-  hydro = {target:0,capacity:pool.capacity,drainAt:Infinity,impacts:[],flights:[],steam:[],
+  hydro = {target:0,capacity:pool.capacity,drainAt:Infinity,impacts:[],flights:[],steam:[],fireLoss:0,
     trashCount:0,floodUntil:0,floodProgress:0,flood:0};
-  if(hasLab(3))pool.maxDepth=height;
+  if(hasLab(oceanGroup))pool.maxDepth=height;
 }
 function startRandomThemes() {
   startWater();
   antenna = {dish:null,flight:null};
 }
 const flightTravel = 1100, flightHover = 4800;
-const soloResults = {
-  chick:['egg'], egg:['chick'], ox:['cow'], cow:['milk'], horse:['zebra'], slightSmile:['alien','robot']
-};
 function placeDish(x,y,radius) {
   const dish = world.spawn(x,y,'dish',radius);
   antenna.dish = dish;
@@ -954,7 +1007,7 @@ const refreshSlots = Array.from({length:Math.max(slots.length,regularSlots.lengt
     if (dropped && !autoPair) dropped.freeFallUntil = physics.timing.timestamp+1100;
   }
   button.onclick = () => {
-    if(oceanGame || button.disabled)return;
+    if(miniGame || button.disabled)return;
     const kind = slots[index];
     if (regular && (kind==='◀'||kind==='▶')) {
       changeLabTray(labPage+(kind==='▶'?1:-1));
@@ -966,15 +1019,15 @@ const refreshSlots = Array.from({length:Math.max(slots.length,regularSlots.lengt
     } else if (kind==='ufo') callShip(0);
     else drop(kind);
     if (regular) return;
-    const options = randomKinds.filter(k=>!slots.includes(k));
+    const options = randomOptions();
     slots[index] = options[Math.floor(Math.random()*options.length)];
     show();
   };
   return show;
 });
 function rerollSlots() {
-  if (regular || gameScreen.hidden || atlas.open || pausePanel.open || switchingMode) return;
-  const pool = randomKinds.filter(kind=>!slots.includes(kind));
+  if (regular || miniGame || gameScreen.hidden || atlas.open || pausePanel.open || switchingMode) return;
+  const pool = randomOptions();
   slots = slots.map(() => pool.splice(Math.floor(Math.random()*pool.length),1)[0]);
   refreshSlots.forEach(refresh=>refresh());
   status.textContent = '投放栏已刷新';
@@ -995,7 +1048,7 @@ function overBin(event) {
     event.clientY >= bounds.top && event.clientY <= bounds.bottom;
 }
 document.querySelector('.clear-trigger').addEventListener('click', () => {
-  closeOceanGame();
+  closeMiniGame();
   releaseDrag();
   for (const piece of pieces.values()) world.remove(piece);
   reactions = new ReactionEngine();
@@ -1063,7 +1116,7 @@ function releaseDrag(event) {
   }
 }
 canvas.addEventListener('pointerdown', event => {
-  if(oceanGame)return;
+  if(miniGame)return;
   if (drag || event.button !== 0) return;
   const point = pointerPosition(event);
   if(strikeIce(point)){event.preventDefault();return}
@@ -1094,7 +1147,7 @@ canvas.addEventListener('pointerdown', event => {
   canvas.style.cursor = 'grabbing';
 });
 canvas.addEventListener('pointermove', event => {
-  if(oceanGame)return;
+  if(miniGame)return;
   const point = pointerPosition(event);
   if (!drag) canvas.style.cursor = iceAt(point) ? 'pointer' : hitBody(point) ? 'grab' : 'default';
   else if (drag.id === event.pointerId) {
@@ -1115,7 +1168,7 @@ canvas.addEventListener('pointermove', event => {
   }
 });
 canvas.addEventListener('wheel', event => {
-  if(oceanGame)return;
+  if(miniGame)return;
   if (event.ctrlKey || !event.deltaY) return;
   const body = drag?.body ?? hitBody(pointerPosition(event));
   if (!body) return;
@@ -1390,6 +1443,7 @@ function drawParticipant(piece,spriteScaleY=1,fit=1) {
   }
   const h = radius;
   if (!reaction) {
+    if(kind==='🦋')return drawButterfly(piece);
     if(piece.orbitGlow?.level && galaxyActive())return drawFullOrbit(piece);
     if (inLab() && gardenFlowers.has(kind) && piece.closed) {
       ctx.rotate(body.angle);
@@ -1423,6 +1477,7 @@ function drawParticipant(piece,spriteScaleY=1,fit=1) {
   const mix = Math.max(0, Math.min(1, (t - .32) / .58));
   const absorb = Math.max(0, 1 - t / .63);
   const effect = rule.effect;
+  if(effect==='sandwich')return drawSandwichFusion(piece,t,spriteScaleY);
   if(effect==='angerBurst')return drawAngerFuse(piece,spriteScaleY);
   if(effect==='cashLift'){
     const reveal=foodEase(t,.22,.72);
@@ -1587,6 +1642,7 @@ function drawParticipant(piece,spriteScaleY=1,fit=1) {
     ctx.fill();
   }
   if (effect==='eat') {
+    if(rule.ingredient==='sandwich')return drawSandwichMeal(piece,t,spriteScaleY,fit);
     const reveal = Math.min(1,Math.max(0,(t-.65)/.35));
     ctx.save();
     ctx.rotate(body.angle);
@@ -1686,6 +1742,39 @@ function drawParticipant(piece,spriteScaleY=1,fit=1) {
 function foodEase(t,start,end) {
   const u=Math.max(0,Math.min(1,(t-start)/(end-start)));
   return u*u*(3-2*u);
+}
+
+function drawSandwichMeal(piece,t,sy,fit){
+  const {kind,radius:r,body,reaction}=piece;
+  const reveal=foodEase(t,.54,.78);
+  const bite=foodEase(t,.4,.56);
+  const chew=reducedMotion.matches?0:Math.sin(Math.PI*foodEase(t,.44,.97)*2)**2;
+  const size=r*(1+.13*chew);
+  const shift=keepPuffInside(piece,size,sy,fit);
+  ctx.save();
+  ctx.translate(shift.x,shift.y);ctx.rotate(body.angle);
+  stamp(kind,size,size,1-reveal);
+  stamp(reaction.rule.result,size,size,reveal);
+  ctx.restore();
+  const mx=shift.x-Math.sin(body.angle)*size*.38,my=shift.y+Math.cos(body.angle)*size*.38;
+  const {offset,foodRadius}=reaction;
+  const approach=foodEase(t,0,.46);
+  const foodSize=foodRadius*(1-.43*approach-.57*bite);
+  if(t<.56){
+    ctx.save();
+    ctx.translate(offset.x*(1-approach)+mx*approach,
+      offset.y/sy*(1-approach)+my*approach-12*Math.sin(Math.PI*approach));
+    ctx.rotate(.28*Math.sin(t*8));
+    stamp('sandwich',foodSize);
+    ctx.restore();
+  }
+  if(reducedMotion.matches||t<.44||t>.88)return;
+  const u=(t-.44)/.44;
+  for(let i=0;i<8;i++){
+    const x=mx+(i%2?1:-1)*(14+i*3)*u;
+    const y=my+u*(44*u-30-6*(i%3));
+    weatherDot(x,y,2.6*(1-u),i%3?'#da913b':'#ffe394');
+  }
 }
 
 // Animate the artwork only. The physics radius stays monotonic while feeding.
@@ -1865,20 +1954,39 @@ function draw() {
   const rect = canvas.getBoundingClientRect();
   const spriteScaleY = rect.height > 0 ? (rect.width / width) / (rect.height / height) : 1;
   ctx.clearRect(0,0,width,height);
-  if(oceanGame && oceanOpacity()===1){
+  const entering=miniGame && miniGame.entry<1;
+  if(miniGame && !entering && oceanOpacity()===1){
     drawOceanGame(spriteScaleY);
     return;
   }
   ctx.save();
   if(!gameScreen.hidden)shakeAngerScene(physics.timing.timestamp);
   drawGalaxy(spriteScaleY);
-  if (!gameScreen.hidden) drawWeather(spriteScaleY);
-  if (hasLab(3) && !gameScreen.hidden)drawSurfaceWhales(spriteScaleY);
+  if(!gameScreen.hidden)drawWeather(spriteScaleY);
+  const entry=entering?miniGame.entry:0;
+  ctx.save();
+  if(entering)driftOceanLayer(entry);
+  if (hasLab(oceanGroup) && !gameScreen.hidden)drawSurfaceWhales(spriteScaleY);
   if (inLab() && !gameScreen.hidden) drawLab();
   if (antenna && !gameScreen.hidden) drawSpace(spriteScaleY);
+  ctx.restore();
   drawPoolWater(reactions.water.mainPool,physics.timing.timestamp);
-  if(hasLab(3) && hydro && !gameScreen.hidden)drawSeaEffects(physics.timing.timestamp,spriteScaleY);
+  if(entering)drawDiveWater(diveEntryDuration*entry,entry);
+  ctx.save();
+  if(entering)driftOceanLayer(entry);
+  if(hasLab(oceanGroup) && hydro && !gameScreen.hidden)drawSeaEffects(physics.timing.timestamp,spriteScaleY);
   for(const d of reactions.water.droplets){
+    if(d.spoutRadius){
+      ctx.save();
+      ctx.translate(d.x,d.y);ctx.scale(1,spriteScaleY);
+      ctx.rotate(Math.atan2(d.vy,d.vx));
+      const r=d.spoutRadius;
+      ctx.lineCap='round';ctx.lineWidth=r*2;ctx.strokeStyle='#64c4f5';
+      ctx.beginPath();ctx.moveTo(0,0);ctx.lineTo(-Math.min(7,Math.hypot(d.vx,d.vy)*10),0);ctx.stroke();
+      weatherDot(0,-r*.3,r*.45,'#d6f6ff');
+      ctx.restore();
+      continue;
+    }
     if (d.volume>100) {
       ctx.save();
       ctx.lineCap='round';ctx.lineWidth=4.6;ctx.strokeStyle='#42b6eecc';
@@ -1894,10 +2002,12 @@ function draw() {
   }
   if (!gameScreen.hidden && !pausePanel.open)drawCometTrails(physics.timing.timestamp,spriteScaleY);
   if (!gameScreen.hidden) drawFoodBursts(spriteScaleY);
+  ctx.restore();
   for(const p of piecesBackToFront()){
     if(p.vortex && !gameScreen.hidden)continue;
     if (drag?.body === p.body && !preview.hidden) continue;
     ctx.save();
+    if(entering)driftOutOfOcean(p,entry,spriteScaleY);
     if (!gameScreen.hidden && (p.isSquare || p.reaction?.becomeSquare)) {
       drawSquareChick(p,spriteScaleY);
       ctx.restore();
@@ -1918,6 +2028,7 @@ function draw() {
     drawParticipant(p,spriteScaleY,fit);
     ctx.restore();
   }
+  if(entering)driftOceanLayer(entry);
   if (hydro && !gameScreen.hidden) drawFlyingFish(spriteScaleY);
   if (hydro && !gameScreen.hidden && !pausePanel.open)drawPoolIce(physics.timing.timestamp);
   if (!gameScreen.hidden) drawRiders(spriteScaleY);
@@ -1926,7 +2037,8 @@ function draw() {
   if (!gameScreen.hidden) drawWeightlessness(physics.timing.timestamp,spriteScaleY);
   if (!gameScreen.hidden) drawAngerWaves(physics.timing.timestamp,spriteScaleY);
   ctx.restore();
-  if(oceanGame)drawOceanGame(spriteScaleY);
+  if(entering)drawDiveHeart(miniGame,spriteScaleY);
+  else if(miniGame)drawOceanGame(spriteScaleY);
 }
 let previous=performance.now(), accumulated=0;
 const step=1000/60;
@@ -1940,7 +2052,7 @@ function startDrift() {
   }
 }
 document.querySelector('.pause-trigger').addEventListener('click', () => {
-  if(oceanGame)releaseOceanKeys();
+  if(miniGame)releaseGameKeys();
   else startDrift();
   pausePanel.showModal();
 });
@@ -1978,8 +2090,10 @@ function frame(now){
   accumulated+=Math.min(75,now-previous);previous=now;
   while(accumulated>=step){
     accumulated-=step;
-    if(oceanGame){
-      if(!pausePanel.open && !atlas.open && !gameScreen.hidden && !switchingMode)stepOceanGame(step/1000);
+    if(miniGame){
+      if(!pausePanel.open && !atlas.open && !gameScreen.hidden && !switchingMode){
+        stepOceanGame(step/1000);
+      }
       continue;
     }
     if (pausePanel.open || gameScreen.hidden) {
@@ -2002,13 +2116,14 @@ function frame(now){
       if (p.kind==='rider') { departOnHorse(p); continue; }
       const rain=reactions.weather?.scene;
       const seed=p.kind==='🌱'||p.kind==='seedling';
-      if ((seed || (p.kind==='tulip'&&!p.reactionCounts?.elongate)) && !p.reaction && !p.cooldown &&
+      const bud=p.kind==='tulip'||p.kind==='🌷';
+      if ((seed || (bud&&!p.reactionCounts?.elongate)) && !p.reaction && !p.cooldown &&
           !(drag?.body===p.body && !preview.hidden)) {
         const {x,y}=p.body.position;
         const raining=rain?.kind==='rain_cloud';
         const hit=raining && !rain.hits.has(p.body.id) && rain.age>250+p.body.id%11*85;
         if (hit || (seed && !hydro?.ice?.solid && hasStandingWater() && y+p.radius>=waterline(reactions.water.mainPool,x,physics.timing.timestamp))) {
-          const rule=p.kind==='🌱' ? labRecipe('🌱',hit && hasLab(1)?'🌧':'💧') : findRecipe(p.kind,hit?'rain_cloud':'water');
+          const rule=labSymbols.has(p.kind) ? labRecipe(p.kind,hit && hasLab(1)?'🌧':'💧') : findRecipe(p.kind,hit?'rain_cloud':'water');
           if (rule) {
             if(raining) rain.hits.add(p.body.id);
             const wet=raining ? rain.germinationWater?.get(p.body.id) : undefined;
@@ -2063,9 +2178,12 @@ function frame(now){
       if (!pieces.has(p.body.id)) continue;
       if (p.ascent) {
         p.ascent.elapsed+=step;
-        const speed=55+92*foodEase(p.ascent.elapsed,0,620);
-        Body.translate(p.body,{x:0,y:-speed*step/1000});
-        if (p.body.position.y < -p.radius) world.remove(p);
+        if(p.kind==='🦋')flyButterflyOut(p);
+        else {
+          const speed=55+92*foodEase(p.ascent.elapsed,0,620);
+          Body.translate(p.body,{x:0,y:-speed*step/1000});
+        }
+        if (p.body.position.y < -p.radius*(p.kind==='🦋'?1.5:1)) world.remove(p);
         continue;
       }
       const held = p.body===drag?.body;
@@ -2134,7 +2252,7 @@ function frame(now){
     if (!regular || hasTheme('hydro')) updateFishing(physics.timing.timestamp);
     if (!regular || hasTheme('money') || hasTheme('hydro')) updateMoney(physics.timing.timestamp);
     if(galaxyActive())updateOrbitFeedback(physics.timing.timestamp);
-    if(hasLab(3) && hydro)checkOceanGame(physics.timing.timestamp);
+    if(hasLab(oceanGroup) && hydro)checkOceanGame(physics.timing.timestamp);
   }
   draw();requestAnimationFrame(frame);
 }
@@ -2150,6 +2268,8 @@ const station = document.querySelector('.station');
 const choices = document.querySelector('.choices');
 const choose = document.querySelector('#choose');
 function selectTheme() {
+  // The canvas is shared with the play screen. Clear its last frame before showing choices.
+  ctx.clearRect(0,0,width,height);
   sharedKinds.clear();
   activeThemes.clear();
   activeLabs.clear();
@@ -2184,7 +2304,7 @@ const labButtons=labGroups.map((group,index)=>{
   return button;
 });
 const activeThemes=new Set(), draft=new Set();
-const hasTheme=flag=>regular && activeThemes.has(flag);
+const hasTheme=flag=>!regular || activeThemes.has(flag);
 const startMix=document.querySelector('.mix-controls button');
 const mixSlots=document.querySelector('.mix-controls span');
 function renderDraft(){
@@ -2204,19 +2324,15 @@ function renderDraft(){
 function startSelected(){
   if(!draft.size || choices.hidden)return;
   const picked=[...draft];
-  const items=new Map();
+  const items=uniqueInputs(picked.flatMap(item=>item.inputs));
   for(const item of picked){
     if(item.lab!==undefined)activeLabs.add(item.lab);
     else activeThemes.add(item.flag);
-    for(const kind of item.inputs){
-      const key=art[kind].src;
-      if(!items.has(key)||!labSymbols.has(kind))items.set(key,kind);
-    }
   }
   if(inLab()||hasTheme('hydro')||hasTheme('weather'))startWater();
   if(hasTheme('space'))antenna={dish:null,flight:null};
   for(const [key,kind] of items)if(!labSymbols.has(kind)) sharedKinds.set(key,kind);
-  if(hasLab(3) && hasTheme('hydro'))sharedKinds.set(art['🐠'].src,'fish');
+  if(hasLab(oceanGroup) && hasTheme('hydro'))sharedKinds.set(art['🐠'].src,'fish');
   const all=[...items.values()];
   if(picked.length===1 && picked[0].lab!==undefined){
     trayPages=labGroups[picked[0].lab].trays.map(page=>[...page]);
@@ -2246,7 +2362,7 @@ requestAnimationFrame(frame);
 const regularButton = document.querySelector('.regular-mode');
 let randomSession;
 function changeSession(toRegular) {
-  closeOceanGame();
+  closeMiniGame();
   station.classList.remove('lab-play');
   releaseDrag();
   drift.clear();
@@ -2338,6 +2454,11 @@ async function switchMode(enter, normal = regular) {
         selectTheme();
       } else {
         endDrift();
+        if(hydro.pausedDive){
+          startMiniGame(hydro.pausedDive);
+          delete hydro.pausedDive;
+          station.classList.toggle('dive-entering',miniGame.entry<1);
+        }
         backButton.focus({preventScroll:true});
       }
     } else {
@@ -2345,6 +2466,9 @@ async function switchMode(enter, normal = regular) {
         changeSession(false);
         station.classList.remove('selecting');
         choices.hidden = true;
+      }else if(miniGame){
+        hydro.pausedDive=miniGame;
+        closeMiniGame();
       }
       miniChamber.prepend(canvas);
       startDrift();
@@ -2437,14 +2561,6 @@ function formulaMark(pathData) {
 const jarRules = Object.keys(weatherTypes).map(ingredient=>({
   actor:'jar',ingredient,result:'jar_'+ingredient,name:'收集天气'
 }));
-const previewThemes=[
-  ['#choose','regular',regularSlots,[]],
-  ['#choose-dish','space',spaceSlots,['ufo',...Object.values(soloResults).flat()]],
-  ['#choose-hydro','hydro',hydroSlots,[]],
-  ['#choose-weather','weather',weatherSlots,[]],
-  ['#choose-ghost','ghost',ghostSlots,[]],
-  ['#choose-money','money',moneySlots,[]]
-];
 const themeList=[
   ...previewThemes.map(([id,flag,inputs])=>({button:document.querySelector(id),flag,inputs,icon:inputs[0],starter:inputs[0]})),
   ...labGroups.map((g,lab)=>({button:labButtons[lab],lab,inputs:[...g.trays.join('')],icon:g.icon,starter:g.starter||[...g.trays[0]][0]}))
@@ -2457,7 +2573,9 @@ for(const item of themeList)item.button.addEventListener('click',()=>{
 const atlasFaces=new Map();
 const creatorFormulas=[];
 const yellowFaces=modules['reactions/ReactionRules'].yellowFaces;
-const atlasRules=[...modules['reactions/ReactionRules'].reactionRules,...extraSleepRules,emergeRule,fishMeal,wormMeal,catchDollar,catchBag,...jarRules,...ghostRules,...labRules,...snowFaceRules.values(),snowPackRule,...sunshineRules.values()];
+const namedFaceArt=new Set([...yellowFaces].map(k=>art[k].src));
+const extraSandwichRules=[...sandwichFaces.values()].filter(rule=>!namedFaceArt.has(art[rule.actor].src));
+const atlasRules=[...modules['reactions/ReactionRules'].reactionRules,...extraSandwichRules,...extraSleepRules,emergeRule,fishMeal,wormMeal,catchDollar,catchBag,...jarRules,...ghostRules,...labRules,...snowFaceRules.values(),snowPackRule,...sunshineRules.values()];
 // Intermediate faces can themselves be fed in the same theme.
 function themeKinds(inputs){
   const kinds=new Set(inputs);
@@ -2474,17 +2592,22 @@ const ghostKinds=themeKinds(ghostSlots);
 const chickKinds=themeKinds(regularSlots);
 const waterKinds=new Set([...hydroSlots,'heart_eyes_cat','fishCake']);
 const tropicalMixedRules=[
-  {...findRecipe('cat','fish'),ingredient:'🐠',group:3},
-  {...findRecipe('fish','fire'),actor:'🐠',group:3}
+  {...findRecipe('cat','fish'),ingredient:'🐠',group:oceanGroup},
+  {...findRecipe('fish','fire'),actor:'🐠',group:oceanGroup}
 ];
+const randomFormulaKeys=new Set(), randomDuplicates=new Set();
 for (const rule of [...atlasRules,angerRelayRule,...tropicalMixedRules]) {
   // Show one formula even when both the water and lab trays are selected.
   if(rule.sharedLab!==undefined && rule.group!==undefined)continue;
-  const [kind, label] = rule.effect==='dash' ? [rule.actor,rule.name] :
+  const [kind, label] = ['dash','thrust'].includes(rule.effect) ? [rule.actor,rule.name] :
     stateResults[rule.effect] || [rule.result, artwork[rule.result][0]];
   const row = document.createElement('li');
+  const inputs=[art[rule.actor].src,art[rule.ingredient].src].sort();
+  const key=[...inputs,art[kind]?.src,art[rule.aquatic]?.src].join('|');
+  if(randomFormulaKeys.has(key))randomDuplicates.add(row);
+  randomFormulaKeys.add(key);
+  if(rule.effect==='sandwich'||rule.ingredient==='sandwich')row.dataset.sandwich='yes';
   if(rule.effect==='sleep') row.dataset.sleeper=rule.actor;
-  if (ghostRules.includes(rule)) row.dataset.ghostOnly='yes';
   if (rule.group!==undefined) row.dataset.lab=String(rule.group);
   if (rule.sharedLab!==undefined) row.dataset.sharedLab=String(rule.sharedLab);
   if (tropicalMixedRules.includes(rule))row.dataset.oceanHydro='yes';
@@ -2523,7 +2646,8 @@ for (const rule of [...atlasRules,angerRelayRule,...tropicalMixedRules]) {
     if(rule.effect==='cashLift')formula.append(atlasIcon('rod','保留鱼竿'));
     formula.append(result);
     if(rule.effect==='hunt')formula.append(formulaMark('M4 12h16m-7-7 7 7-7 7'));
-    if(rule.effect==='bubbleLift')formula.append(formulaMark('M12 21V3m-7 7 7-7 7 7'));
+    if(rule.effect==='dash')formula.append(formulaMark('M3 5l7 7-7 7M13 5l7 7-7 7'));
+    if(rule.effect==='bubbleLift'||rule.effect==='thrust'||kind==='🦋')formula.append(formulaMark('M12 21V3m-7 7 7-7 7 7'));
     if(rule.actor==='snowman' && rule.ingredient==='fire'){
       const restore=formulaMark('M5 8a9 9 0 1 1-1 6M5 3v5h5M10 11v1m5-1v1m-6 3q3.5 4 7 0');
       restore.style.color='#b88122';
@@ -2541,11 +2665,11 @@ for (const rule of [...atlasRules,angerRelayRule,...tropicalMixedRules]) {
 }
 // Waves distinguish contact with the pool from combining two loose pieces.
 for(const [actor,result,label] of [
-  ['fire','puff','火焰触水熄灭，蒸汽上升消散'],
+  ['fire','puff','火焰触水熄灭，水位降低约容器高度的5%，蒸汽上升消散'],
   ['🐳','🐳','鲸鱼浮上水面，喷水后游走']
 ]){
   const row=document.createElement('li');
-  if(actor==='🐳')row.dataset.lab='3';
+  if(actor==='🐳')row.dataset.lab=String(oceanGroup);
   else {
     row.dataset.hydro=row.dataset.weather='yes';
     row.dataset.surface=actor;
@@ -2635,8 +2759,8 @@ function bindModulePreview(button,inputs,outputs){
     div.append(formulaMark(path),...items.map(k=>atlasIcon(k,'')));
     return div;
   };
-  const rows=[line(inputs,'M12 4v16M4 12h16','可投放'),
-    line(outputs,'M3 12h18M14 5l7 7-7 7','可生成')];
+  const rows=[line(inputs,'M12 4v16M4 12h16','可投放')];
+  if(outputs.length)rows.push(line(outputs,'M3 12h18M14 5l7 7-7 7','可生成'));
   const show=()=>{
     modulePreview.replaceChildren(...rows);
     modulePreview.hidden=false;
@@ -2673,7 +2797,6 @@ labGroups.forEach((group,i)=>{
   const inputs=[...group.trays.join('')];
   const results=i===emotionGroup ? emotionOutputs(inputs.map(k=>art[k].src)) :
     labRules.filter(r=>r.group===i).flatMap(r=>r.aquatic?[r.result,r.aquatic]:[r.result||r.actor]);
-  if (i===2) results.push('🍎','🍃');
   bindModulePreview(labButtons[i],inputs,results);
 });
 // Group after filtering: a face available in random play may be absent in a theme.
@@ -2758,8 +2881,6 @@ function buildEmojiIndex(){
   extra(['bucket','water'],['bucket'],'水桶盛水');
   extra(['bucket'],['water'],'倾倒水桶');
   for(const fish of ['fish','🐠'])extra(['rod',fish],[fish,'wing'],'钓鱼时有机会飞走');
-  extra(['🌳'],['🍎'],'生态模组树木落果');
-  extra(['🌳'],['🍃'],'生态模组树木落叶');
   extra(['🥰'],['❤'],'爱心散开');
   extra(['snowflake','sun','rain_cloud'],['rainbow'],'雨中彩虹');
   return index;
@@ -2791,8 +2912,8 @@ function groupedEmojiIds(index){
   const categories=[
     ['陆地动物与昆虫',['chick','hatchingChick','zzz','cat','heart_eyes_cat','startledCat','ox','🐄','horse','zebra','rider','wing','caterpillar','🦋','🐝','snail','thrust','turtle']],
     ['水生生物与钓鱼',['fish','🐠','🦈','🐳','🫧','🐚','🪸','kelp','rod','bucket']],
-    ['植物与花朵',['seedling','tulip','🌻','🌹','🌸','🪷','🥀','🌳','🍃','🪵','🍄']],
-    ['食物与糖果',['egg','friedEgg','🥩','🧀','🧈','roasted','fishCake','milk','corn','popcorn','🍎','🥧','🍞','🥖','🥐','🥪','🍔','🍕','🍩','🍯','candy','lollipop','chocolate']],
+    ['植物与花朵',['seedling','tulip','🌻','🌹','🌸','🥀','🌳','🍃','🪵','🍄']],
+    ['食物与糖果',['egg','friedEgg','bread','sandwich','roasted','fishCake','milk','corn','popcorn','🍯','candy','lollipop','chocolate']],
     ['天气与元素',['water','ice','fire','blast','puff','sun','cloud','rain_cloud','lightning','rainbow','snowflake','snowfall','snowman','tornado','jar','jar_sun','jar_rain_cloud','jar_snowfall','jar_tornado']],
     ['太空与探索',['🌏','moon','🪐','star','☄','🌌','🕳','rocket','🛰','dish','🛸','👽','robot']],
     ['节日、物品与符号',['ghost','plainPumpkin','pumpkin','flashlight','gift','🎈','money','dollar','flyingMoney','nothing','heart','broken_heart','💢']]
@@ -2853,7 +2974,7 @@ function changeAtlasMode(byEmoji){
 recipeMode.addEventListener('click',()=>changeAtlasMode(false));
 emojiMode.addEventListener('click',()=>changeAtlasMode(true));
 document.querySelector('.atlas-trigger').addEventListener('click', () => {
-  if(oceanGame)releaseOceanKeys();
+  if(miniGame)releaseGameKeys();
   const available=new Set();
   if(regular && choices.hidden){
     for(const item of draft){
@@ -2866,18 +2987,20 @@ document.querySelector('.atlas-trigger').addEventListener('click', () => {
     }
   }
   for (const row of atlasList.children) {
-    if(!regular)row.hidden=!!row.dataset.ghostOnly || row.dataset.lab!==undefined;
+    if(!regular)row.hidden=randomDuplicates.has(row);
     else if(!choices.hidden)row.hidden=false;
+    else if(row.dataset.sandwich)row.hidden=!hasTheme('regular')||
+      (atlasFaces.has(row)&&!available.has(art[atlasFaces.get(row).face].src));
     else if(Number(row.dataset.lab)===emotionGroup && atlasFaces.has(row)){
       const {face,item}=atlasFaces.get(row);
       row.hidden=!hasLab(emotionGroup)||!available.has(art[face].src)||!available.has(art[item].src);
     }
     else if(row.dataset.sleeper)row.hidden=!available.has(art.moon.src)||!available.has(art[row.dataset.sleeper].src);
     else if(row.dataset.cashRod)row.hidden=!(hasTheme('money') && hasTheme('hydro'));
-    else if(row.dataset.oceanHydro)row.hidden=!hasLab(3)||!hasTheme('hydro');
+    else if(row.dataset.oceanHydro)row.hidden=!hasLab(oceanGroup)||!hasTheme('hydro');
     else row.hidden=![...activeThemes].some(flag=>row.dataset[flag]==='yes') &&
       !hasLab(Number(row.dataset.lab)) && !row.dataset.sharedLab?.split(',').some(group=>hasLab(Number(group))) &&
-      !(row.dataset.surface && (hasLab(1)||hasLab(2)||hasLab(4)));
+      !(row.dataset.surface && (hasLab(1)||hasLab(emotionGroup)));
   }
   groupFaceFormulas();
   releaseDrag();
@@ -2887,6 +3010,7 @@ document.querySelector('.atlas-trigger').addEventListener('click', () => {
 // Keep removal history separate from the playable pool. Named and Unicode
 // kinds can reference the same Twemoji file, so compare their artwork IDs.
 const reserveHistory=[
+  ...'🌸🪵🪓🥖🧈🥐🥩🍔🧀🍕🥧🍩',
   ...'🐠🐡🐳🐙🦈🐚🪸🐌🧃🥡',
   ...'🌀🧱🏀🌊🌩🌋','jar-1f30a','jar-1f329','jar-1f30b',
   ...'🎈🍄🌵🌙💧🌧🌱✨🌠💐🍁🍂🍃🪨🍎🐛🪱🌲🌴🪾🌬🌺🍀☘🪴🥥🌼🫧','😶‍🌫️','🥹'
@@ -2900,7 +3024,7 @@ function reserveItems(){
     ...randomKinds,...labSymbols,...yellowFaces,...labFaces,
     ...previewThemes.flatMap(([, ,inputs,outputs])=>[...inputs,...outputs]),
     ...atlasRules.flatMap(r=>[r.actor,r.ingredient,r.result,r.aquatic,stateResults[r.effect]?.[0]]),
-    '🌵','🍀' // Balloon contact and duplicate rewards are handled outside the recipe table.
+    '🌵','🍀' // Special interactions outside the recipe table.
   ].filter(Boolean).map(artworkId));
   return reserveHistory.filter(kind=>{
     const id=artworkId(kind);
@@ -2936,5 +3060,5 @@ for(const panel of [atlas,reserve]){
   });
 }
 
-installOceanControls();
+installGameControls();
 if (new URLSearchParams(location.search).get('mode') === 'regular') switchMode(true,true);

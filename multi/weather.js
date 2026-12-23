@@ -98,12 +98,13 @@ function advanceRain(s,dt) {
 }
 function drawRain(s) {
   ctx.save();
+  const alpha=ctx.globalAlpha;
   ctx.lineCap='round';
   ctx.strokeStyle='#438dc7';
   for (const d of s.rain.drops) {
     const trail=11+13*d.depth;
     ctx.lineWidth=.8+1.2*d.depth;
-    ctx.globalAlpha=s.fade*(.23+.42*d.depth);
+    ctx.globalAlpha=alpha*(.23+.42*d.depth);
     ctx.beginPath();ctx.moveTo(d.x-d.vx*trail,d.y-d.vy*trail);
     ctx.lineTo(d.x,d.y);ctx.stroke();
   }
@@ -111,7 +112,7 @@ function drawRain(s) {
   for (const hit of s.rain.rings) {
     const u=(s.age-hit.start)/300;
     const y=waterline(reactions.water.mainPool,hit.x,physics.timing.timestamp);
-    ctx.globalAlpha=s.fade*(1-u);
+    ctx.globalAlpha=alpha*(1-u);
     ctx.beginPath();ctx.ellipse(hit.x,y,2+12*u,1+2*u,0,0,Math.PI*2);ctx.stroke();
     for(const side of [-1,1]) weatherDot(hit.x+side*8*u,y-26*u*(1-u),1.6*(1-u),'#5cb7e6');
   }
@@ -130,11 +131,14 @@ const sunshineRules=new Map([
   actor,ingredient:'jar_sun',result,effect,name,weather:true,
   thermal:effect==='liquefy',duration:effect==='liquefy'?980:820
 }]));
+function weatherPieceKind(kind){
+  return regular ? kind : randomSharedKinds.get(art[kind]?.src)||kind;
+}
 function advanceSunshine(scene){
   for(const p of pieces.values()){
     // Keep the existing wake-up fade, including for later naps during this sunny spell.
     if(p.sleepRemaining)p.sleepRemaining=Math.min(p.sleepRemaining,800);
-    const rule=sunshineRules.get(p.kind);
+    const rule=sunshineRules.get(weatherPieceKind(p.kind));
     if(!rule||p.reaction||p.cooldown||p.body===drag?.body||p.body.isStatic||p.ascent)continue;
     if(rule.effect==='elongate' && p.reactionCounts?.elongate)continue;
     const id=p.body.id;
@@ -290,7 +294,7 @@ function advanceSnowfall(scene){
   const remaining=weatherTypes.snowfall[0]-scene.age;
   for(const p of pieces.values()){
     const growing=p.kind==='snowman';
-    const rule=growing?snowPackRule:snowFaceRules.get(p.kind);
+    const rule=growing?snowPackRule:snowFaceRules.get(weatherPieceKind(p.kind));
     if(!rule || p.reaction || remaining<rule.duration)continue;
     const id=p.body.id;
     if(!growing && scene.hits.has(id))continue;

@@ -84,6 +84,7 @@ const derived = {
 const archive = {
     tap: ['轻点', '1f446'],
     friedEgg: ['煎蛋', '1f373'], hatchingChick: ['破壳小鸡', '1f423'],
+    bread: ['面包', '1f35e'], sandwich: ['三明治', '1f96a'],
     rock:['岩石','1faa8'], snowfall:['降雪','1f328'],
     snowman:['雪人','26c4'], blast:['爆炸','1f4a5'],
     kelp: ['海带', '1f33f'],
@@ -167,6 +168,7 @@ const feedingPaths={
     '❤':['🥰',face=>hotFaces.has(face)?'😌':['😌','😊','😍'].includes(face)?null:'😊'],
     '💧':['😭',()=> '😢'],
     '🍗':['😋',face=>unhappy.has(face)?'😄':null],
+    '🥪':['😋',face=>unhappy.has(face)?'😄':null],
     '🍿':['🤩',face=>unhappy.has(face)?'😄':null],
     '☀':['🥵',face=>['😭','😢'].includes(face)?'😄':null],
     '🍄':['🤮'], '🌙':['😴'], '🍯':['😋'], '🌹':['😍'], '🎈':['🥳']
@@ -181,14 +183,14 @@ const glyph=kind=>String.fromCodePoint(parseInt(artwork[kind][1],16));
 const faceKeys=new Map(yellowFaces.map(kind=>[glyph(kind),kind]));
 const feedingRules=[];
 for(const actor of yellowFaces){
-    for(const ingredient of ['ice','snowflake','fire','heart','water','sun','roasted','popcorn']){
+    for(const ingredient of ['ice','snowflake','fire','heart','water','sun','roasted','popcorn','sandwich']){
         const next=exports.faceStep(glyph(actor),glyph(ingredient));
         if(!next)continue;
         const result=faceKeys.get(next);
         const effect=ingredient==='fire' ? (actor==='frozen'?'thaw':'temper') :
             ingredient==='ice'||ingredient==='snowflake' ? (result==='frozen'?'freeze':'cool') :
-            ingredient==='roasted'||ingredient==='popcorn'?'eat':ingredient==='heart'?'soothe':'brighten';
-        feedingRules.push({actor,ingredient,result,effect,duration:720,name:catalog[actor]+'遇到'+catalog[ingredient]});
+            ['roasted','popcorn','sandwich'].includes(ingredient)?'eat':ingredient==='heart'?'soothe':'brighten';
+        feedingRules.push({actor,ingredient,result,effect,duration:ingredient==='sandwich'?880:720,name:catalog[actor]+'遇到'+catalog[ingredient]});
     }
 }
 exports.reactionRules = [
@@ -249,6 +251,7 @@ exports.reactionRules = [
     { actor: 'cat', ingredient: 'fish', effect: 'chase', duration: 650, result: 'heart_eyes_cat', name: '猫咪开饭' },
     { actor: 'cat', ingredient: 'milk', effect: 'drink', duration: 860, result: 'heart_eyes_cat', name: '猫咪喝牛奶' },
     { actor: 'egg', ingredient: 'fire', effect: 'fry', duration: 760, result: 'friedEgg', name: '煎鸡蛋' },
+    { actor:'bread', ingredient:'friedEgg', effect:'sandwich', duration:710, result:'sandwich', name:'制作煎蛋三明治' },
     { actor: 'egg', ingredient: 'sun', effect: 'hatch', duration: 1080, result: 'hatchingChick', name: '阳光孵蛋' },
     { actor: 'seedling', ingredient: 'water', effect: 'bloom', duration: 820, result: 'tulip', aquatic:'kelp', name: '植物生长' },
     { actor: 'tulip', ingredient: 'water', effect: 'elongate', duration: 650, name: '郁金香长高' },
@@ -422,7 +425,9 @@ class Meltwater {
             return;
         }
         pool.incoming += amount;
-        this.droplets.push({ x, y, vx, vy, pool, volume: amount });
+        const droplet = { x, y, vx, vy, pool, volume: amount };
+        this.droplets.push(droplet);
+        return droplet;
     }
     step(delta, opening, shakePhase) {
         if (shakePhase === undefined)
@@ -685,7 +690,7 @@ class ReactionEngine {
             actor.sleepRemaining = Math.max(0, actor.sleepRemaining - delta);
         actor.cooldown = Math.max(0, (actor.cooldown ?? 0) - delta);
         const reaction = actor.reaction;
-        if (actor.kind === 'tulip') {
+        if (actor.kind === 'tulip' || actor.kind === '🌷') {
             const { x, y } = actor.body.position;
             const compact = !!actor.retained || (hatchOpen && x >= config_1.trayX && x <= config_1.trayEnd && y > config_1.arena.height / 2);
             const count = actor.reactionCounts?.elongate ?? 0;

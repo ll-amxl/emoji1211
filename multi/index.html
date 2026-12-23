@@ -187,11 +187,17 @@ dialog::backdrop { background: #49423248; backdrop-filter: blur(3px); }
 .refresh-slots svg { width: 54%; }
 .regular-play .refresh-slots { display:none; }
 .dive-controls { display:none; }
-.diving :is(nav,.bin,.lab-pages,.galaxy-close,.reaction-feed) { display:none !important; }
-.diving .dive-controls {
-  display:grid; grid-template-columns:1fr repeat(4,7.2cqw) 1fr; align-items:center;
-  width:100%; gap:1.05cqw;
+.diving .tray-row { position:relative; }
+.diving :is(nav,.bin,.lab-pages,.galaxy-close,.reaction-feed,.refresh-slots) {
+  pointer-events:none; opacity:0; visibility:hidden;
+  transition:opacity .4s ease,visibility 0s .4s;
 }
+.diving .dive-controls {
+  display:grid; position:absolute; inset:0; grid-template-columns:1fr repeat(4,7.2cqw) 1fr; align-items:center;
+  width:100%; gap:1.05cqw;
+  transition:opacity .32s ease;
+}
+.diving.dive-entering .dive-controls { visibility:hidden; opacity:0; pointer-events:none; }
 .dive-controls button {
   width:100%; border-radius:1.6cqw; box-shadow:0 .3cqw #d4cdbd; color:#645d50;
   touch-action:none; user-select:none; -webkit-touch-callout:none;
@@ -205,6 +211,7 @@ dialog::backdrop { background: #49423248; backdrop-filter: blur(3px); }
 .dive-time span { width:16cqw; height:1.12cqw; border-radius:1cqw; background:#d3cebf; overflow:hidden; }
 .dive-time i { display:block; height:100%; border-radius:inherit; background:#529fc1; transform-origin:left; }
 .station.regular-play nav { width: 40%; grid-template-columns: repeat(5,1fr); }
+.station.regular-play nav:has(button:first-child:not([hidden]) + button[hidden]) { width: 7.2%; grid-template-columns: 1fr; }
 .station.regular-play nav:has(button:nth-child(6):not([hidden])) { width: 48%; grid-template-columns: repeat(6,1fr); }
 .station.regular-play nav:has(button:nth-child(7):not([hidden])) { width: 56%; grid-template-columns: repeat(7,1fr); }
 .station.regular-play nav:has(button:nth-child(8):not([hidden])) { width: 64%; grid-template-columns: repeat(8,1fr); }
@@ -238,7 +245,7 @@ dialog::backdrop { background: #49423248; backdrop-filter: blur(3px); }
 @keyframes preview-in { from { opacity:0; transform:translateY(.45cqw); } }
 @media(prefers-reduced-motion:reduce){ .module-preview:not([hidden]) { animation:none; } }
 .module-preview svg { width:1.8cqw; height:1.8cqw; color:#93856b; margin-right:.4cqw; }
-.module-preview div:last-child { border-top:1px solid #eee7d9; padding-top:.52cqw; }
+.module-preview div + div { border-top:1px solid #eee7d9; padding-top:.52cqw; }
 .station.lab-play nav button:is(:first-child,:nth-last-child(1 of :not([hidden]))) img { width:42%; opacity:.68; }
 .station.lab-play nav button:is(:first-child,:nth-last-child(1 of :not([hidden]))) { background:#eee8d9; }
 .lab-pages { display:none; }
@@ -363,5 +370,5 @@ dialog::backdrop { background: #49423248; backdrop-filter: blur(3px); }
   </div>
 </dialog>
 </div>
-<script src="matter.min.js"></script><script src="reaction-core.js?v=level-water-1"></script><script src="weather.js?v=sea-flood-1"></script><script src="lab.js?v=ocean-pass-2"></script><script src="ocean-game.js?v=sea-creatures-1"></script><script src="play.js?v=ocean-pass-2"></script>
+<script src="matter.min.js"></script><script src="reaction-core.js?v=random-all-2"></script><script src="weather.js?v=random-all-2"></script><script src="lab.js?v=random-all-2"></script><script src="ocean-game.js?v=plant-butterfly-1"></script><script src="play.js?v=random-all-2"></script>
 </body></html>
