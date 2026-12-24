@@ -18,7 +18,7 @@ const oceanTrash=new Set(['💩']);
 const labGroups=[
   {name:'太空',icon:'🪐',trays:['⭐👽🚀🌏🔥☀🐄🌙💧🛰'],pages:[0]},
   {name:'植物',icon:'🌷',starter:'🌷',trays:['🌱🌷🍃💧🌧☀❄❤🙂'],pages:[1]},
-  {name:'生态',icon:'🐝',trays:['🌱💧☀🐝🐛🍃🍎'],pages:[2]},
+  {name:'生态',icon:'🐝',trays:['🌱💧☀🐝🐛🍃🍎🐌🐢⚡🚀🌙'],pages:[2]},
   {name:'深海',icon:'🐟',trays:['💧🐟🦈🐳🐛🌿🐚🫧'+[...oceanTrash].join('')],pages:[3]},
   {name:'情绪',icon:'😤',starter:'😌',trays:[angerStages.join('')+'💢🍄🌹🎈'],pages:[4,5]},
   {name:'面包',icon:'🍞',trays:['🍞🧈🍳🥩🧀🍎🍫🙁'],pages:[6]}

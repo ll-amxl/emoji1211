@@ -8,6 +8,7 @@ let physics;
 let pieces = new Map();
 const art = {};
 artwork.zzz=['睡眠','1f4a4'];
+artwork.thrust=['火箭蜗牛','mounted-snail'];
 for (const symbol of labSymbols) {
   artwork[symbol]=[symbol,[...symbol].map(c=>c.codePointAt(0).toString(16)).join('-')];
 }
@@ -37,7 +38,6 @@ art.ufoBody = new Image();
 art.ufoBody.src = 'ufo-body.svg';
 loadArt('sleep', 'sleeping-chick');
 loadArt('fullMoon','1f315');
-loadArt('thrust', 'mounted-snail');
 loadArt('wing', '1fabd');
 loadArt('shell', 'chick-shell');
 let regular = false;
@@ -336,6 +336,11 @@ function matchRecipe(a,b) {
     if(rule)return rule;
   }
   if(inLab()){
+    // The same animal can be dropped in ecology or made from a shell in the ocean.
+    if(a==='snail'||b==='snail'||a==='turtle'||b==='turtle'){
+      const motion=findRecipe(a,b);
+      if(motion?.effect==='dash'||motion?.effect==='thrust')return motion;
+    }
     const x=labSymbol(a), y=labSymbol(b);
     const rule=x && y && labRecipe(x,y);
     // Use the selected module's animations for faces and flowers regardless
@@ -975,7 +980,9 @@ function drawBeam(x,top,elapsed,hover,floor=height) {
   ctx.restore();
 }
 const autoPairChance = 0.5;
-const refreshSlots = Array.from({length:Math.max(slots.length,regularSlots.length,spaceSlots.length,weatherSlots.length,ghostSlots.length,hydroSlots.length)},(_,index) => {
+const trayCapacity=Math.max(slots.length,regularSlots.length,spaceSlots.length,weatherSlots.length,
+  ghostSlots.length,hydroSlots.length,moneySlots.length,...labGroups.flatMap(g=>g.trays.map(page=>[...page].length)));
+const refreshSlots = Array.from({length:trayCapacity},(_,index) => {
   const button = document.createElement('button');
   const icon = document.createElement('img');
   icon.alt='';
@@ -2925,7 +2932,7 @@ labGroups.forEach((group,i)=>{
   const inputs=[...group.trays.join('')];
   const results=i===emotionGroup ? emotionOutputs(inputs.map(k=>art[k].src)) :
     labRules.filter(r=>r.group===i).flatMap(r=>r.aquatic?[r.result,r.aquatic]:[r.result||r.actor]);
-  if (i===2) results.push('🍎','🍃','🎀');
+  if (i===2) results.push('🍎','🍃','🎀','thrust','zzz');
   if (bouquetGroups.includes(i))results.push('💐');
   if (i===1||i===emotionGroup)results.push('😍');
   bindModulePreview(labButtons[i],inputs,results);

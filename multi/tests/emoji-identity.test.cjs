@@ -188,6 +188,51 @@ test('植物与生态共用配方只显示一次，单选情绪时不显示火�
   game.closeGuide();
 });
 
+test('单选生态可投放全部材料，图鉴只列出四条实际可触发的蜗牛和乌龟配方', () => {
+  game.open(2);
+  for(const kind of '🐌🐢⚡🚀🌙')game.drop(kind);
+  assert.equal(game.live().map(p=>p.kind).join(''),'🐌🐢⚡🚀🌙');
+  const keys=game.guide().filter(key=>/snail|turtle/.test(key));
+  game.closeGuide();
+  assert.deepEqual(Array.from(keys).sort(),[
+    '|lightning|snail|→|snail','|lightning|turtle|→|turtle','|moon|turtle|→|zzz','|rocket|snail|→|thrust'
+  ]);
+  assert.ok(!game.sceneRecipe('🐢','🚀'));
+  assert.ok(!game.sceneRecipe('🐌','🌙'));
+});
+
+test('生态的闪电加速、火箭升空和月亮入睡沿用原有时长，结束后保留动物', () => {
+  for(const [kind,item,effect,duration] of [
+    ['🐌','⚡','dash',2400],['🐢','⚡','dash',2000],['🐌','🚀','thrust',1050],['🐢','🌙','sleep',760]
+  ]){
+    game.open(2);
+    const animal=game.spawn(240,250,kind);
+    game.spawn(265,250,item);
+    game.tick(6);
+    assert.equal(animal.reaction.rule.effect,effect);
+    assert.equal(animal.reaction.rule.duration,duration);
+    if(effect==='dash')assert.ok(animal.body.speed>15);
+    if(effect==='thrust')assert.ok(animal.body.velocity.y < -12);
+    game.tick(165);
+    assert.equal(game.live().length,1);
+    assert.equal(game.live()[0],animal);
+    assert.equal(animal.kind,kind);
+    assert.ok(!animal.reaction);
+    if(effect==='sleep')assert.ok(animal.sleepRemaining>57000 && animal.sleepRemaining<59000);
+  }
+});
+
+test('深海与太空混搭时，贝壳和虫合成的蜗牛也能搭火箭', () => {
+  game.open(3,0);
+  const shell=game.spawn(240,250,'🐚');
+  game.touch(shell,'🐛');
+  assert.equal(shell.kind,'🐌');
+  game.spawn(shell.body.position.x+24,shell.body.position.y,'🚀');
+  game.tick(6);
+  assert.equal(shell.reaction.rule.effect,'thrust');
+  assert.ok(shell.body.velocity.y<0);
+});
+
 test('所有可选模组组合中，同一素材的别名能查到相同配方，且主体对应实际物体', () => {
   const {reactionKind,sceneRecipe,weatherBlocked}=game;
   const variants=new Map();
