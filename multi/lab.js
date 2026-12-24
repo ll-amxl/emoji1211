@@ -182,12 +182,13 @@ function pushFrom(x,y,power,source){
 }
 function dropFromTree(tree,kind,rule){
   // A full chamber must not evict the tree to make room for its own fruit.
-  if(pieces.size>=55)return false;
+  if(!roomForDrop())return false;
   const {x,y}=tree.body.position;
   const side=x<100?1:x>width-100?-1:Math.random()<.5?-1:1;
   const lift=Math.min(tree.radius+12,Math.max(0,y-23));
   const offset=Math.sqrt((tree.radius+24)**2-lift**2);
   const drop=world.spawn(x+side*offset,y-lift,kind);
+  if(!drop)return false;
   Body.setVelocity(drop.body,{x:side*2.4,y:lift>35?-3.6:0});
   drop.popElapsed=0;
   tree.shakeAt=physics.timing.timestamp;
@@ -197,7 +198,7 @@ function dropFromTree(tree,kind,rule){
 function tapLabPiece(p){
   if(!p||p.reaction) return;
   if(p.kind==='🌳'){
-    dropFromTree(p,Math.random()<.5?treeTapRule.result:treeTapRule.alternate,treeTapRule);
+    if(!dropFromTree(p,Math.random()<.5?treeTapRule.result:treeTapRule.alternate,treeTapRule))fullFeedback();
     return;
   }
   if(hasLab(1) && tapGarden(p)) return;
@@ -373,7 +374,7 @@ function finishLabReaction(p,rule){
   if(lucky){
     world.remove(lucky);
     const twin=world.spawn(Math.min(width-24,x+48),y,p.kind);
-    twin.popElapsed=0;Body.setVelocity(twin.body,{x:5,y:-6});
+    if(twin){twin.popElapsed=0;Body.setVelocity(twin.body,{x:5,y:-6})}
   }
   p.born=now;
   p.altitude=undefined;
@@ -421,8 +422,11 @@ function finishLabReaction(p,rule){
   if(p.kind==='☄'){p.hits=0;Body.setVelocity(p.body,{x:x<width/2?10:-10,y:-6})}
   if(p.kind==='💥'){p.exploded=true;labPush(p,15)}
   if(p.kind==='🌙'||p.kind==='🛰'){
-    const center=world.spawn(Math.min(width-110,Math.max(110,x)),height*.48,p.kind==='🌙'?'🌏':'🪐');
-    if(galaxyActive())bindLabOrbit(p,center,-Math.PI/2);
+    const kind=p.kind==='🌙'?'🌏':'🪐';
+    deliverProduct(kind,()=>{
+      const center=world.spawn(Math.min(width-110,Math.max(110,x)),height*.48,kind);
+      if(center && galaxyActive() && pieces.has(p.body.id))bindLabOrbit(p,center,-Math.PI/2);
+    });
   }
 }
 const labCenters=new Set(['🌏','🪐','☀','🌙','sun','moon']);
@@ -941,7 +945,10 @@ function stepLab(now){
     }
     if(reactionKind(k)==='loved' && age>1300 && !p.emotionBurst){
       p.emotionBurst=true;p.popElapsed=0;
-      for(let i=-2;i<=2 && pieces.size<55;i++)Body.setVelocity(world.spawn(x,y,'❤').body,{x:i*4,y:-9+Math.abs(i)});
+      for(let i=-2;i<=2 && roomForDrop();i++){
+        const heart=world.spawn(x,y,'❤');
+        if(heart)Body.setVelocity(heart.body,{x:i*4,y:-9+Math.abs(i)});
+      }
     }
     if(k==='💥' && age>2200 && p.exploded){world.remove(p);continue}
     if(k==='🐳' && y+r>=pool.surface(x) && startSurfaceWhale(now,p)){
@@ -1059,6 +1066,7 @@ function oceanAtLimit(kind,converting=null){
   if(!limit)return false;
   let count=kind==='🐳' && hydro?.whales?.length ? 1 : 0;
   for(const p of pieces.values())if(p.kind===kind && p!==converting)count++;
+  for(const entry of reactions.pendingDrops||[])if(entry.kind===kind)count++;
   // A visitor carried by the UFO still needs a slot when it returns.
   const flight=antenna?.flight;
   if(flight){

@@ -54,16 +54,52 @@ function createArena() {
   return engine;
 }
 physics = createArena();
+const pieceLimit=55;
+// The UFO temporarily removes its cargo from Matter. Reserve the seats so
+// button presses cannot steal them, even in the middle of a beam animation.
+function roomForDrop(){
+  const flight=antenna?.flight;
+  const away=flight?.products ? flight.products.length-flight.released : flight?.cargo.length??0;
+  return pieces.size+away+(reactions.pendingDrops?.length||0)<pieceLimit;
+}
+function fullFeedback(button){
+  status.textContent='容器已满，合成或丢弃表情即可腾出空间';
+  const pulse=(target,frames)=>{
+    target?.getAnimations?.().find(a=>a.id==='capacity')?.cancel();
+    target?.animate?.(frames,{id:'capacity',duration:380,easing:'ease-out'});
+  };
+  if(button && !reducedMotion.matches)pulse(button,[{scale:'1'},{scale:'.83'},{scale:'1.06'},{scale:'1'}]);
+  pulse(playChamber,[{borderColor:'#ded9cd'},{borderColor:'#cb8941',boxShadow:'0 0 0 3px #e3ac5a80'},{borderColor:'#ded9cd'}]);
+  pulse(bin,[{backgroundColor:'#f9f6ee'},{backgroundColor:'#f4d59c'},{backgroundColor:'#f9f6ee'}]);
+}
+// Completed reactions have priority over new drops. Store overflow on the
+// session, so clearing the scene also discards its outstanding results.
+function deliverProduct(kind,release){
+  if(pieces.size<pieceLimit && !reactions.pendingDrops?.length)release();
+  else (reactions.pendingDrops??=[]).push({kind,release});
+}
+function releasePendingDrops(){
+  const queue=reactions.pendingDrops;
+  while(queue?.length && pieces.size<pieceLimit)queue.shift().release();
+}
+function foodProducts(piece,resultKind){
+  if(piece.kind==='pumpkin' || resultKind==='popcorn')return [resultKind,resultKind];
+  const base=modules['core/config'].arena.radius;
+  const roundStages=Math.ceil((height/2-base)/(1.5*base));
+  const stage=piece.isSquare ? roundStages+1+(piece.extraMeals||0) :
+    Math.max(0,Math.round(((piece.radius??base)-base)/(1.5*base)));
+  const chilies=resultKind==='roasted' ? piece.redWorms||0 : 0;
+  const count=1+stage+chilies;
+  // Interleave peppers without replacing any roast portions.
+  return Array.from({length:count},(_,i)=>
+    Math.floor((i+1)*chilies/count)>Math.floor(i*chilies/count)?'chili':resultKind);
+}
 const world = {
   burstFood(piece,resultKind) {
     const {radius, body} = piece;
-    const baseRadius = modules['core/config'].arena.radius;
-    const roundStages = Math.ceil((height/2-baseRadius)/(1.5*baseRadius));
-    const stage = piece.isSquare ? roundStages+1+piece.extraMeals :
-      Math.max(0,Math.round((radius-baseRadius)/(1.5*baseRadius)));
     const pumpkin = piece.kind==='pumpkin';
-    const chilies=resultKind==='roasted' ? piece.redWorms||0 : 0;
-    const count = pumpkin || resultKind==='popcorn' ? 2 : 1+stage+chilies;
+    const products=foodProducts(piece,resultKind);
+    const count=products.length;
     const ring = count===1 ? 0 : 22/Math.sin(Math.PI/count);
     const margin = ring+23;
     const cx = Math.max(margin,Math.min(width-margin,body.position.x));
@@ -74,19 +110,21 @@ const world = {
     for (let i=0;i<count;i++) {
       const angle = phase+i*2*Math.PI/count;
       const dx = Math.cos(angle), dy = Math.sin(angle);
-      // Spread the bonus peppers evenly without replacing any roast portions.
-      const pepper=Math.floor((i+1)*chilies/count)>Math.floor(i*chilies/count);
-      const product = world.spawn(cx+dx*ring,cy+dy*ring,pepper?'chili':resultKind);
-      const speed = 8+count*.35+Math.random()*2;
-      Body.setVelocity(product.body,{x:dx*speed,y:dy*speed-(pumpkin?6:2)});
-      if (pumpkin) {
-        product.cooldown=350;
-        product.heading=Math.sign(dx);
-      }
-      Body.setAngularVelocity(product.body,(Math.random()-.5)*.36);
-      product.popElapsed = 0;
+      const kind=products[i];
+      deliverProduct(kind,()=>{
+        const product=world.spawn(cx+dx*ring,cy+dy*ring,kind);
+        if(!product)return;
+        const speed=8+count*.35+Math.random()*2;
+        Body.setVelocity(product.body,{x:dx*speed,y:dy*speed-(pumpkin?6:2)});
+        if(pumpkin){
+          product.cooldown=350;
+          product.heading=Math.sign(dx);
+        }
+        Body.setAngularVelocity(product.body,(Math.random()-.5)*.36);
+        product.popElapsed=0;
+      });
     }
-    return chilies;
+    return products.filter(kind=>kind==='chili').length;
   },
   squareChick(piece) {
     if (drag?.body === piece.body) releaseDrag();
@@ -117,8 +155,7 @@ const world = {
     refreshOceanSlot(piece.kind);
   },
   spawn(x,y,kind,radius=22) {
-    if(oceanAtLimit(kind))return null;
-    if (pieces.size >= 55) world.remove([...pieces.values()].find(p=>p.kind!=='dish'));
+    if(pieces.size>=pieceLimit || oceanAtLimit(kind))return null;
     const face=labSymbol(kind);
     if(hasLab(emotionGroup) && angerStages.includes(face))radius=emotionSizes[face];
     if (kind==='jar') radius=56;
@@ -776,6 +813,7 @@ const soloResults = {
 };
 function placeDish(x,y,radius) {
   const dish = world.spawn(x,y,'dish',radius);
+  if(!dish)return;
   antenna.dish = dish;
   antenna.signal = -Infinity;
   dish.body.collisionFilter.mask = 0;
@@ -794,40 +832,15 @@ function callShip(delay) {
     limit:3+Math.floor(Math.random()*3), cargo:[], released:0
   };
 }
-function processCargo(cargo) {
-  const remaining = [...cargo];
-  const products = [];
-  for (const rule of modules['reactions/ReactionRules'].reactionRules) {
-    while (remaining.length>1) {
-      const at=remaining.findIndex(p=>reactionKind(p.kind)===rule.actor);
-      if(at<0 || !remaining.some((p,i)=>i!==at && reactionKind(p.kind)===rule.ingredient))break;
-      const [actor]=remaining.splice(at,1);
-      remaining.splice(remaining.findIndex(p=>reactionKind(p.kind)===rule.ingredient),1);
-      const restoreSnow=actor.snowFace && rule.ingredient==='fire';
-      const kind = restoreSnow ? actor.snowFace : rule.effect==='thaw' ? actor.beforeFreeze || rule.result :
-        rule.effect==='unwrap' ? modules['emoji/catalog'].randomKind() :
-        seedRecipe(rule).result || (rule.effect==='melt' ? 'water' : rule.actor);
-      products.push({kind,rule,beforeFreeze:rule.effect==='freeze' ? actor.kind : restoreSnow ? actor.beforeFreeze : undefined,
-        snowFace:kind==='snowman'?actor.snowFace:undefined,restoreSnow});
-      if (rule.effect==='pumpkinBurst') products.push({kind,rule});
-      if (rule.effect==='scare') products.push({kind:rule.ingredient,rule});
-      if (kind==='popcorn') products.push({kind,rule});
-    }
+function ejectCargo(entry,index,count){
+  const product=releaseCargoPiece(entry,physics.timing.timestamp);
+  if(product && !product.body.isStatic){
+    const vx=(index-(count-1)/2)*Math.min(3.5,17/Math.max(1,count-1));
+    Body.setVelocity(product.body,{x:vx,y:7});
+    Body.setAngularVelocity(product.body,vx*.025);
+    product.popElapsed=0;
   }
-  for (const fish of remaining.filter(p=>reactionKind(p.kind)==='fish')) {
-    const meals = fish.meals || 0;
-    const kelp = remaining.findIndex(p=>reactionKind(p.kind)==='kelp');
-    if (meals>=2 || kelp<0) continue;
-    remaining.splice(kelp,1);
-    remaining.splice(remaining.indexOf(fish),1);
-    products.push({kind:'fish',rule:fishMeal,meals:meals+1});
-  }
-  for (const {kind,meals,beforeFreeze,snowFace,butterflyBorn,pollination,appleFed} of remaining) {
-    const options = soloResults[reactionKind(kind)] || [kind];
-    const result = options[Math.floor(Math.random()*options.length)];
-    products.push({kind:result,meals,beforeFreeze,snowFace,butterflyBorn,pollination,appleFed,rule:{actor:'ufo',ingredient:kind}});
-  }
-  return products;
+  if(!entry.muted)announceReaction(entry.rule,entry.kind,entry.inputs);
 }
 function updateSpace(now) {
   const {dish,flight} = antenna;
@@ -846,35 +859,31 @@ function updateSpace(now) {
   }
   if (elapsed<450) return;
   if (elapsed<1750 && flight.cargo.length<flight.limit && elapsed>=(flight.nextPull || 0)) {
-    const candidates = [...pieces.values()].filter(p=>p!==dish && !p.sharkPass && !p.vortex && !p.hole && p.kind!=='🛸' && !p.contents && !p.reaction && !p.sleepRemaining && !p.meal && p.body!==drag?.body);
+    const candidates = [...pieces.values()].filter(p=>
+      p!==dish && !p.sharkPass && !p.vortex && !p.hole && p.kind!=='🛸' && !p.contents &&
+      !p.reaction && !p.sleepRemaining && !p.meal && p.body!==drag?.body &&
+      !p.rod && !p.bait && !p.catch && !(p.hookedUntil>now) && !p.castFlight &&
+      !p.lift && !p.load && !p.ascent && !hydro?.ice?.trapped.has(p.body.id) &&
+      !reactions.water.carried.get(p));
     if (candidates.length) {
       const p = candidates[Math.floor(Math.random()*candidates.length)];
-      flight.cargo.push({kind:p.kind, butterflyBorn:isFlutterKind(p.kind)?p.born:undefined, pollination:p.pollination, appleFed:p.appleFed, snowFace:p.snowFace, beforeFreeze:p.beforeFreeze, meals:p.meals, radius:p.radius, angle:p.body.angle, ...p.body.position, start:elapsed});
+      flight.cargo.push(collectCargoPiece(p,elapsed));
       world.remove(p);
       flight.nextPull = elapsed+185;
     }
   }
   if (elapsed<2700) return;
-  if (!flight.products) flight.products = processCargo(flight.cargo);
-  const index = flight.released;
-  if (index>=flight.products.length || elapsed<3150+index*160) return;
-  const {kind,rule,meals=0,butterflyBorn} = flight.products[index];
-  flight.released++;
-  if(butterflyBorn!==undefined && now-butterflyBorn>=butterflyLifetime)return;
-  const product = world.spawn(width/2,height*.21+30,kind,22+3*meals);
-  if(!product)return;
-  if(butterflyBorn!==undefined)product.born=butterflyBorn;
-  if(flight.products[index].pollination)product.pollination=flight.products[index].pollination;
-  if(flight.products[index].appleFed)product.appleFed=true;
-  if (flight.products[index].beforeFreeze) product.beforeFreeze=flight.products[index].beforeFreeze;
-  product.snowFace=flight.products[index].snowFace;
-  if(flight.products[index].restoreSnow && reactions.weather?.scene?.kind==='snowfall')reactions.weather.scene.hits.add(product.body.id);
-  if (meals) product.meals = meals;
-  const vx = (index-(flight.products.length-1)/2)*3.5;
-  Body.setVelocity(product.body,{x:vx,y:7});
-  Body.setAngularVelocity(product.body,vx*.025);
-  product.popElapsed = 0;
-  announceReaction(rule,kind);
+  flight.products??=resolveCargo(flight.cargo);
+  const count=flight.products.length;
+  // Even a fully grown chick with bonus peppers must finish before takeoff.
+  const interval=Math.min(160,1350/Math.max(1,count-1));
+  while(flight.released<count && elapsed>=3150+flight.released*interval){
+    const index=flight.released++;
+    const entry=flight.products[index];
+    const release=()=>ejectCargo(entry,index,count);
+    if(entry.effectOnly)release();
+    else deliverProduct(entry.kind,release);
+  }
 }
 function sendSignal() {
   const now = physics.timing.timestamp;
@@ -910,7 +919,8 @@ function drawLiftedCargo(item,x,y,scaleY,elapsed){
     ctx.translate(item.x+(x-item.x)*pull, item.y+(y-item.y)*t*t);
     ctx.scale(1,scaleY);
     ctx.rotate(item.angle+t*Math.PI*1.6);
-    stamp(item.kind,item.radius*(1-t**4));
+    if(item.appleFed && reactionKind(item.kind)==='caterpillar')ctx.filter=appleTint;
+    stamp(item.isSquare?'squareChick':item.kind,item.radius*(1-t**4));
     ctx.restore();
   }
 function drawFlight(flight, scaleY) {
@@ -1021,10 +1031,14 @@ const refreshSlots = Array.from({length:Math.max(slots.length,regularSlots.lengt
     if (dropped && !autoPair) dropped.freeFallUntil = physics.timing.timestamp+1100;
   }
   button.onclick = () => {
-    if(oceanGame || button.disabled)return;
+    if(oceanGame || button.disabled || atlas.open || pausePanel.open)return;
     const kind = slots[index];
     if (regular && (kind==='◀'||kind==='▶')) {
       changeLabTray(labPage+(kind==='▶'?1:-1));
+      return;
+    }
+    if(kind!=='ufo' && !(kind==='dish' && antenna?.dish) && !roomForDrop()){
+      fullFeedback(button);
       return;
     }
     if (kind==='dish') {
@@ -2061,6 +2075,23 @@ function draw() {
   ctx.restore();
   if(entering)drawDiveHeart(oceanGame,spriteScaleY);
   else if(oceanGame)drawOceanGame(spriteScaleY);
+  else if(!gameScreen.hidden && reactions.pendingDrops?.length){
+    // Preview the next few results, without covering the centre of the scene.
+    const next=reactions.pendingDrops.slice(0,4);
+    ctx.save();
+    ctx.translate(width-34,32*spriteScaleY);
+    ctx.scale(1,spriteScaleY);
+    ctx.fillStyle='#faf7eef2';
+    ctx.strokeStyle='#d7c6a5';
+    ctx.beginPath();
+    ctx.roundRect(-22-(next.length-1)*24,-20,44+(next.length-1)*24,40,20);
+    ctx.fill();ctx.stroke();
+    for(const item of next){
+      stamp(item.kind,14);
+      ctx.translate(-24,0);
+    }
+    ctx.restore();
+  }
 }
 let previous=performance.now(), accumulated=0;
 const step=1000/60;
@@ -2107,13 +2138,23 @@ pausePanel.addEventListener('cancel', event => {
   event.preventDefault();
   resumePlay();
 });
+let readingGuide=false;
 function frame(now){
+  // Skip both simulation and rendering. Recipes, water, weather and the
+  // minigame resume on the same frame even after a backgrounded tab.
+  if(atlas.open || reserve.open){
+    readingGuide=true;
+    previous=now;
+    requestAnimationFrame(frame);
+    return;
+  }
+  if(readingGuide){previous=now;readingGuide=false}
   if (refreshMotion) refreshMotion.tick(now-refreshMotion.started);
   accumulated+=Math.min(75,now-previous);previous=now;
   while(accumulated>=step){
     accumulated-=step;
     if(oceanGame){
-      if(!pausePanel.open && !atlas.open && !gameScreen.hidden && !switchingMode)stepOceanGame(step/1000);
+      if(!pausePanel.open && !gameScreen.hidden && !switchingMode)stepOceanGame(step/1000);
       continue;
     }
     if (pausePanel.open || gameScreen.hidden) {
@@ -2222,8 +2263,10 @@ function frame(now){
       if (active?.rule.effect==='haunt' && !p.reaction) {
         for (const side of [-1,1]) {
           const {x,y} = p.body.position;
-          const spirit = world.spawn(Math.max(23,Math.min(width-23,x+side*46)),y,'ghost');
-          spirit.heading = side;
+          deliverProduct('ghost',()=>{
+            const spirit=world.spawn(Math.max(23,Math.min(width-23,x+side*46)),y,'ghost');
+            if(spirit)spirit.heading=side;
+          });
         }
       }
       if (p.kind==='puff') {
@@ -2272,6 +2315,7 @@ function frame(now){
         Body.setAngle(p.body,0);
       }
     }
+    releasePendingDrops();
     if (!regular || hasTheme('hydro')) updateFishing(physics.timing.timestamp);
     if (!regular || hasTheme('money') || hasTheme('hydro')) updateMoney(physics.timing.timestamp);
     if(galaxyActive())updateOrbitFeedback(physics.timing.timestamp);
@@ -2441,8 +2485,9 @@ function rollOpening() {
     }
     for(const [i,item] of arrivals.entries()) {
       const t=Math.min(1,(now-610-i*90)/950);
-      if(t<0 || (!item.piece && pieces.size>=55)) continue;
+      if(t<0 || (!item.piece && pieces.size>=pieceLimit)) continue;
       if(!item.piece) item.piece=world.spawn(item.x,height+margin,item.kind);
+      if(!item.piece)continue;
       const y=item.y+(height+margin-item.y)*(1-t)**2;
       Body.setPosition(item.piece.body,{x:item.x,y});
     }
@@ -2691,25 +2736,33 @@ for (const rule of [...atlasRules,angerRelayRule,heatRelayRule,...tropicalMixedR
   }
   row.append(formula);
   atlasList.append(row);
-  creatorFormulas.push({inputs:[rule.actor,rule.ingredient],outputs:[kind,rule.aquatic,rule.alternate].filter(Boolean),formula,face:atlasFaces.get(row),label:rule.name});
+  creatorFormulas.push({row,rule,inputs:[rule.actor,rule.ingredient],outputs:[kind,rule.aquatic,rule.alternate].filter(Boolean),formula,face:atlasFaces.get(row),label:rule.name});
 }
 // A stack denotes a choice for each of the three slots. Repeated flowers count.
-{
-  const row=document.createElement('li'),formula=document.createElement('span');
-  row.dataset.lab='1';
-  row.dataset.bouquet='trio';
-  row.setAttribute('aria-label',bouquetRule.name);
+function bouquetFormula(flowers){
+  const formula=document.createElement('span');
   formula.className='formula bouquet-formula';
   for(let i=0;i<3;i++){
     if(i)formula.append(formulaMark('M5 12h14M12 5v14'));
+    if(flowers.length===1){
+      formula.append(atlasIcon(flowers[0],''));
+      continue;
+    }
     const stack=document.createElement('span');
     stack.className='flower-choice';
-    stack.append(...bouquetRule.choices.map(k=>atlasIcon(k,'')));
+    stack.append(...flowers.map(k=>atlasIcon(k,'')));
     formula.append(stack);
   }
   formula.append(formulaMark('M3 12h17m-6-6 6 6-6 6'),atlasIcon('💐','花束'));
+  return formula;
+}
+{
+  const row=document.createElement('li'),formula=bouquetFormula(bouquetRule.choices);
+  row.dataset.lab='1';
+  row.dataset.bouquet='trio';
+  row.setAttribute('aria-label',bouquetRule.name);
   row.append(formula);atlasList.append(row);
-  creatorFormulas.push({inputs:bouquetRule.choices,outputs:['💐'],formula,label:bouquetRule.name});
+  creatorFormulas.push({row,inputs:bouquetRule.choices,outputs:['💐'],formula,label:bouquetRule.name});
 }
 {
   const row=document.createElement('li'),formula=document.createElement('span');
@@ -2722,7 +2775,7 @@ for (const rule of [...atlasRules,angerRelayRule,heatRelayRule,...tropicalMixedR
   formula.append(atlasIcon('🍃',''),formulaMark('M5 12h14M12 5v14'),worm,
     formulaMark('M3 12h17m-6-6 6 6-6 6'),atlasIcon('🎀',''));
   row.append(formula);atlasList.append(row);
-  creatorFormulas.push({inputs:['🍃','🐛'],outputs:['🎀'],formula,label});
+  creatorFormulas.push({row,inputs:['🍃','🐛'],outputs:['🎀'],formula,label});
 }
 {
   const row=document.createElement('li'),formula=document.createElement('span');
@@ -2736,7 +2789,7 @@ for (const rule of [...atlasRules,angerRelayRule,heatRelayRule,...tropicalMixedR
   formula.append(atlasIcon('chick',''),plus(),worm,plus(),atlasIcon('fire',''),
     formulaMark('M3 12h17m-6-6 6 6-6 6'),atlasIcon('roasted',''),plus(),atlasIcon('chili',''));
   row.append(formula);atlasList.append(row);
-  creatorFormulas.push({inputs:['chick','caterpillar','fire'],outputs:['roasted','chili'],formula,label});
+  creatorFormulas.push({row,inputs:['chick','caterpillar','fire'],outputs:['roasted','chili'],formula,label});
 }
 // Waves distinguish contact with the pool from combining two loose pieces.
 for(const [actor,result,label] of [
@@ -2759,7 +2812,7 @@ for(const [actor,result,label] of [
   if(actor==='🐳')formula.append(formulaMark('M4 20L20 4M7 4h13v13'));
   row.append(formula);
   atlasList.append(row);
-  creatorFormulas.push({inputs:[actor,'water'],outputs:[result],surface:true,formula,label});
+  creatorFormulas.push({row,inputs:[actor,'water'],outputs:[result],surface:true,formula,label});
 }
 // Non-consuming interactions use a separate pictorial guide, not fusion rules.
 {
@@ -2771,7 +2824,7 @@ for(const [actor,result,label] of [
   formula.append(atlasIcon('rod','鱼竿'),formulaMark('M2 5q2 19 20 10'),atlasIcon('caterpillar','虫饵'));
   row.append(formula);
   atlasList.append(row);
-  creatorFormulas.push({inputs:['rod','caterpillar'],outputs:[],formula,label});
+  creatorFormulas.push({row,inputs:['rod','caterpillar'],outputs:[],formula,label});
 }
 for(const [group,a,b,out,description] of [
   [0,'🛸','🐄','abduct','飞碟吸走奶牛后离场'],
@@ -2802,7 +2855,7 @@ for(const [group,a,b,out,description] of [
     formula.append(bud);
   } else formula.append(atlasIcon(out,''));
   row.append(formula);atlasList.append(row);
-  creatorFormulas.push({inputs:orbit?['🌌',a,b]:[a,b],outputs:art[out]?[out]:[],formula,label:description});
+  creatorFormulas.push({row,inputs:orbit?['🌌',a,b]:[a,b],outputs:art[out]?[out]:[],formula,label:description});
 }
 const signalRow = document.createElement('li');
 const signalFormula = document.createElement('span');
@@ -2811,7 +2864,7 @@ signalFormula.append(atlasIcon('dish','卫星天线'),formulaMark('M6 8q4 4 0 8M
 signalRow.append(signalFormula);
 atlasList.append(signalRow);
 signalRow.dataset.space = 'yes';
-creatorFormulas.push({inputs:['dish'],outputs:['ufo'],formula:signalFormula,label:'发射信号召唤飞碟'});
+creatorFormulas.push({row:signalRow,inputs:['dish'],outputs:['ufo'],formula:signalFormula,label:'发射信号召唤飞碟'});
 function appendSpaceRecipe(input,result) {
   const row = document.createElement('li');
   row.dataset.space = 'yes';
@@ -2821,7 +2874,7 @@ function appendSpaceRecipe(input,result) {
     atlasIcon(input,artwork[input][0]),formulaMark('M3 12h17m-6-6 6 6-6 6'),atlasIcon(result,artwork[result][0]));
   row.append(formula);
   atlasList.append(row);
-  creatorFormulas.push({inputs:['ufo',input],outputs:[result],formula,label:'飞碟转化'});
+  creatorFormulas.push({row,inputs:['ufo',input],outputs:[result],formula,label:'飞碟转化'});
 }
 for (const [input,results] of Object.entries(soloResults)) {
   for (const result of results) appendSpaceRecipe(input,result);
@@ -2884,15 +2937,18 @@ function groupFaceFormulas(entries=atlasFaces){
     if(row.hidden) continue;
     const {face,item,kind,formula}=entry;
     row.replaceChildren(formula);
+    // A previous selection may have grouped this row with other faces.
+    entry.singleLabel??=row.getAttribute?.('aria-label')||entry.rule.name;
+    row.setAttribute('aria-label',entry.singleLabel);
     const key=[art[item].src,art[kind].src].join('|');
-    if(!groups.has(key)) groups.set(key,{row,item,kind,faces:new Set()});
+    if(!groups.has(key)) groups.set(key,{row,item,kind,faces:new Map()});
     const group=groups.get(key);
     if(group.row!==row) row.hidden=true;
-    group.faces.add(face);
+    group.faces.set(reactionKind(face),face);
   }
   for(const {row,item,kind,faces} of groups.values()){
     if(faces.size<2) continue;
-    const options=[...faces];
+    const options=[...faces.values()];
     const label=options.map(k=>artwork[k][0]).join('、')+'加'+artwork[item][0]+'得到'+artwork[kind][0];
     row.setAttribute('aria-label',label);
     const toggle=document.createElement('button');
@@ -2926,13 +2982,18 @@ const emojiMode=document.querySelector('#emoji-mode');
 const recipeMode=document.querySelector('#recipe-mode');
 let viewingEmoji, pinnedEmoji;
 
+// Reversed inputs and artwork aliases are the same recipe. A pool is not a
+// loose drop, and different outcomes (e.g. butterfly vs. bow) stay separate.
+function formulaKey({inputs,outputs,surface}){
+  return [surface?'pool':'',...inputs.map(reactionKind).sort(),'→',...outputs.map(reactionKind)].join('|');
+}
 function buildEmojiIndex(){
   const index=new Map(),seen=new Set();
   // Both named pieces and lab symbols use the same artwork files.
   const src=k=>art[k].src;
   function add(entry){
     const {inputs,outputs}=entry;
-    const signature=[entry.surface?'pool':'',...inputs.map(src).sort(),'→',...outputs.map(src)].join('|');
+    const signature=formulaKey(entry);
     if(seen.has(signature))return;
     seen.add(signature);
     for(const k of [...inputs,...outputs]){
@@ -3051,41 +3112,55 @@ function changeAtlasMode(byEmoji){
 }
 recipeMode.addEventListener('click',()=>changeAtlasMode(false));
 emojiMode.addEventListener('click',()=>changeAtlasMode(true));
+// These entries describe taps, weather, visits and chain reactions. All other
+// two-body recipes must agree with the live collision rules in this session.
+const indirectAtlasRules=new Set([emergeRule,treeTapRule,...pollenRules,pollinateRule,
+  ...jarRules,...snowFaceRules.values(),snowPackRule,...sunshineRules.values(),angerRelayRule,heatRelayRule]);
+function atlasRuleEnabled({row,rule}){
+  const {lab,bouquet,spicy,space}=row.dataset;
+  if(bouquet==='trio')return bouquetGroups.some(hasLab);
+  if(spicy==='roast')return hasLab(2);
+  if(lab!==undefined && !bouquet && !hasLab(Number(lab)))return false;
+  if(!rule)return !space || !regular || hasTheme('space');
+  if(indirectAtlasRules.has(rule))return !weatherBlocked(rule);
+  const active=sceneRecipe(rule.actor,rule.ingredient);
+  return active && !weatherBlocked(active) && reactionKind(active.result)===reactionKind(rule.result);
+}
+function reachableFormulas(){
+  const initial=regular?trayPages.flat():randomKinds;
+  const available=new Set(['tap',...initial.map(reactionKind)]);
+  const canUse=k=>available.has(reactionKind(k));
+  const pending=new Set(creatorFormulas.filter(atlasRuleEnabled)),visible=new Set();
+  // Start at the tray and follow chains. A recipe can't unlock its own inputs.
+  let previousSize;
+  do{
+    previousSize=available.size;
+    for(const entry of pending){
+      const trio=entry.row.dataset.bouquet==='trio';
+      if(!(trio?entry.inputs.some(canUse):entry.inputs.every(canUse)))continue;
+      pending.delete(entry);
+      visible.add(entry);
+      for(const kind of entry.outputs)available.add(reactionKind(kind));
+    }
+    if(inLab() && canUse('🥰'))available.add(reactionKind('❤'));
+  }while(previousSize!==available.size);
+  return {visible,flowers:bouquetRule.choices.filter(canUse)};
+}
 document.querySelector('.atlas-trigger').addEventListener('click', () => {
   if(oceanGame)releaseOceanKeys();
-  const available=new Set();
-  if(regular && choices.hidden){
-    for(const item of draft){
-      const outputs=item.lab===emotionGroup?[]:item.lab===undefined?previewThemes.find(t=>t[1]===item.flag)[3]:
-        labRules.filter(r=>r.group===item.lab).map(r=>r.result);
-      for(const k of [...item.inputs,...outputs])if(art[k])available.add(art[k].src);
+  const scope=regular && !choices.hidden?null:reachableFormulas();
+  const seen=new Set();
+  for(const entry of creatorFormulas){
+    const key=formulaKey(entry);
+    const {row}=entry;
+    row.hidden=!!(scope && !scope.visible.has(entry)) || seen.has(key);
+    if(row.hidden)continue;
+    seen.add(key);
+    if(row.dataset.bouquet==='trio'){
+      const flowers=scope?.flowers??bouquetRule.choices;
+      row.replaceChildren(bouquetFormula(flowers));
+      row.setAttribute('aria-label',flowers.join('、')+'任选三朵扎成花束，可以重复');
     }
-    if(bouquetGroups.some(hasLab)){
-      available.add(art['💐'].src);
-      if(giftGuide.some(r=>available.has(art[r.actor].src)))available.add(art['😍'].src);
-    }
-    if(hasLab(emotionGroup)){
-      for(const k of emotionOutputs(available))available.add(art[k].src);
-    }
-  }
-  for (const row of atlasList.children) {
-    if(row.dataset.spicy)row.hidden=!regular || (choices.hidden && (!hasTheme('regular') || !hasLab(2) ||
-      (row.dataset.spicy==='meal' && !available.has(art[atlasFaces.get(row).face].src))));
-    else if(!regular)row.hidden=!!row.dataset.ghostOnly || row.dataset.lab!==undefined;
-    else if(!choices.hidden)row.hidden=false;
-    else if(row.dataset.relief)row.hidden=!available.has(art.overheated.src)||!available.has(art[row.dataset.relief].src);
-    else if(row.dataset.bouquet)row.hidden=!available.has(art['💐'].src)||
-      (row.dataset.bouquet==='gift'&&!available.has(art[atlasFaces.get(row).face].src));
-    else if([emotionGroup,breadGroup].includes(Number(row.dataset.lab)) && atlasFaces.has(row)){
-      const {face,item}=atlasFaces.get(row);
-      row.hidden=!hasLab(Number(row.dataset.lab))||!available.has(art[face].src)||!available.has(art[item].src);
-    }
-    else if(row.dataset.sleeper)row.hidden=!available.has(art.moon.src)||!available.has(art[row.dataset.sleeper].src);
-    else if(row.dataset.cashRod)row.hidden=!(hasTheme('money') && hasTheme('hydro'));
-    else if(row.dataset.oceanHydro)row.hidden=!hasLab(3)||!hasTheme('hydro');
-    else row.hidden=![...activeThemes].some(flag=>row.dataset[flag]==='yes') &&
-      !hasLab(Number(row.dataset.lab)) && !row.dataset.sharedLab?.split(',').some(group=>hasLab(Number(group))) &&
-      !(row.dataset.surface && ((hasLab(1)||hasLab(2))&&available.has(art.fire.src)||hasLab(4)));
   }
   groupFaceFormulas();
   releaseDrag();

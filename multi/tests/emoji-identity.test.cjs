@@ -8,7 +8,7 @@ const vm = require('node:vm');
 // Stub only the page and rendering. Use the game's real Matter world, rules,
 // theme selection, collision handler and simulation clock.
 function element() {
-  const events = {}, children = [], selectors = new Map();
+  const events = {}, children = [], selectors = new Map(), attrs = new Map();
   return {
     events, children, style:{}, dataset:{}, classList:{add(){},remove(){},toggle(){}},
     querySelector(key) {
@@ -19,7 +19,9 @@ function element() {
     append(...nodes) { children.push(...nodes); },
     replaceChildren(...nodes) { children.splice(0, children.length, ...nodes); },
     getBoundingClientRect: () => ({width:960, height:430, left:0, top:0, right:960, bottom:430}),
-    getContext(){return {scale(){}}}, setAttribute(){}, prepend(){}, focus(){}, close(){}
+    getContext(){return {scale(){}}}, prepend(){}, focus(){},
+    setAttribute(k,v){attrs.set(k,v)}, getAttribute(k){return attrs.get(k)},
+    showModal(){this.open=true}, close(){this.open=false}
   };
 }
 const document = Object.assign(element(), {createElement:element, createElementNS:element});
@@ -29,7 +31,7 @@ const context = vm.createContext({
   Image:class {}, location:{search:''}, URLSearchParams, matchMedia:()=>({matches:false}),
   requestAnimationFrame(){}, clearTimeout
 });
-for (const file of ['reaction-core.js','weather.js','lab.js','ocean-game.js','play.js']) {
+for (const file of ['reaction-core.js','weather.js','lab.js','ocean-game.js','ufo-cargo.js','play.js']) {
   vm.runInContext(readFileSync(join(__dirname,'..',file),'utf8'), context, {filename:file});
 }
 const game = vm.runInContext(`(()=>{
@@ -53,8 +55,16 @@ const game = vm.runInContext(`(()=>{
     collide({name:'collisionStart',pairs:[{bodyA:a.body,bodyB:b.body}]});
     tick();
   }
+  function guide(){
+    document.querySelector('.atlas-trigger').events.click[0]();
+    return creatorFormulas.filter(e=>!e.row.hidden).map(formulaKey);
+  }
   return {open,tick,touch,spawn:world.spawn,emptyJar,advanceSnowfall,reactionKind,sceneRecipe,
-    aliases,atlasRules,themeList,weatherBlocked};
+    aliases,atlasRules,themeList,weatherBlocked,guide,closeGuide:()=>atlas.close(),
+    now:()=>physics.timing.timestamp,live:()=>Array.from(pieces.values()),
+    queue:()=>reactions.pendingDrops||[],remove:world.remove,roomForDrop,
+    flight:()=>antenna.flight,callShip,foodProducts,burst:world.burstFood,
+    drop:kind=>document.querySelector('nav').children[slots.indexOf(kind)].onclick()};
 })()`, context);
 
 for (const reverse of [false, true]) {
@@ -112,6 +122,70 @@ test('跨模组喂食保留红虫标记，普通虫和红虫仍然不同', () =>
     assert.equal(chick.redWorms,1);
     assert.equal(chick.radius,88);
   }
+});
+
+test('满载时拒绝新投放，保留瓶子和所有物体，空位优先给排队产物', () => {
+  game.open('regular','weather');
+  const jar=game.spawn(120,200,'jar');
+  jar.contents=['sun'];
+  const eggs=Array.from({length:53},(_,i)=>game.spawn(45+(i%16)*55,50+Math.floor(i/16)*59,'egg'));
+  const chick=game.spawn(880,280,'chick',55);
+  chick.redWorms=1;
+  const ids=game.live().map(p=>p.body.id);
+  game.drop('chick');
+  assert.deepEqual(game.live().map(p=>p.body.id),ids);
+  assert.equal(jar.contents[0],'sun');
+  game.burst(chick,'roasted');
+  assert.equal(game.live().length,55);
+  assert.equal(game.queue().length,2);
+  for(const egg of eggs.slice(0,2)){game.remove(egg);game.tick(1)}
+  assert.equal(game.queue().length,0);
+  assert.equal(game.live().filter(p=>p.kind==='roasted').length,2);
+  assert.equal(game.live().filter(p=>p.kind==='chili').length,1);
+  assert.equal(game.live().length,55);
+  game.remove(eggs[2]);
+  assert.equal(game.roomForDrop(),true);
+});
+
+test('图鉴冻结飞碟和场内计时，关闭后按体型、红虫数吐出全部产物', () => {
+  game.open('space','regular',2);
+  const chick=game.spawn(180,260,'chick',55);
+  chick.redWorms=1;
+  game.spawn(790,260,'fire');
+  game.callShip(0);
+  game.tick(140);
+  assert.equal(game.flight().cargo.length,2);
+  const time=game.now();
+  game.guide();
+  game.tick(60*100);
+  assert.equal(game.now(),time);
+  assert.equal(game.flight().released,0);
+  game.closeGuide();
+  game.tick(320);
+  assert.equal(game.flight(),null);
+  assert.equal(game.live().map(p=>p.kind).sort().join(','),'chili,roasted,roasted');
+});
+
+test('舱内识别跨模组食谱，仍保留未配对物品的单独变换', () => {
+  game.open('space',5);
+  game.spawn(120,220,'🍞');
+  game.spawn(470,220,'friedEgg');
+  game.spawn(790,220,'cow');
+  game.callShip(0);
+  game.tick(440);
+  assert.equal(game.live().map(p=>p.kind).sort().join(','),'milk,🥪');
+});
+
+test('植物与生态共用配方只显示一次，单选情绪时不显示火触水', () => {
+  game.open(1,2);
+  const keys=game.guide();
+  assert.equal(new Set(keys).size,keys.length);
+  assert.equal(keys.filter(key=>key==='|seedling|water|→|tulip|kelp').length,1);
+  assert.equal(keys.filter(key=>key==='|sun|tulip|→|🌻').length,1);
+  game.closeGuide();
+  game.open(4);
+  assert.ok(!game.guide().some(key=>key.startsWith('pool|fire|')));
+  game.closeGuide();
 });
 
 test('所有可选模组组合中，同一素材的别名能查到相同配方，且主体对应实际物体', () => {

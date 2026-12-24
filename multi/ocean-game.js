@@ -77,6 +77,7 @@ function beginOceanReturn(g){
     world.remove(p);
   }
   const flight=antenna?.flight;
+  if(reactions.pendingDrops)reactions.pendingDrops=reactions.pendingDrops.filter(item=>!oceanTrash.has(item.kind));
   if(flight){
     flight.cargo=flight.cargo.filter(p=>!oceanTrash.has(p.kind));
     if(flight.products)flight.products=flight.products.filter((p,i)=>i<flight.released || !oceanTrash.has(p.kind));
