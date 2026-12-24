@@ -117,8 +117,10 @@ const labSymbols=new Set(['◀','▶','🎀',bouquetRule.result,...labGroups.fla
 
 let labPage=0, trayPages=[];
 const activeLabs=new Set();
-function hasLab(index){return regular && activeLabs.has(index)}
-function inLab(){return regular && activeLabs.size>0}
+function hasLab(index){return !regular || activeLabs.has(index)}
+function inLab(){return !regular || activeLabs.size>0}
+// Only an explicitly selected deep-sea theme can take over the entire screen.
+function oceanChallengeEnabled(){return regular && hasLab(3)}
 function changeLabTray(index){
   labPage=(index+trayPages.length)%trayPages.length;
   const paged=trayPages.length>1;
@@ -431,7 +433,7 @@ function finishLabReaction(p,rule){
   }
 }
 const labCenters=new Set(['🌏','🪐','☀','🌙','sun','moon']);
-const orbitBodies=new Set([...labCenters,'⭐','🛰','🚀','👽','alien']);
+const orbitBodies=new Set([...labCenters,'⭐','star','🛰','🚀','rocket','👽','alien']);
 function galaxyActive(){
   return !!reactions.galaxy && reactions.galaxy.end===undefined;
 }

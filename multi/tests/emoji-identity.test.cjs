@@ -61,7 +61,7 @@ const game = vm.runInContext(`(()=>{
   }
   return {open,tick,touch,spawn:world.spawn,emptyJar,advanceSnowfall,reactionKind,sceneRecipe,
     aliases,atlasRules,themeList,weatherBlocked,guide,closeGuide:()=>atlas.close(),
-    visible:()=>reachableFormulas().visible,tray:()=>regular?trayPages.flat():randomKinds,
+    visible:()=>reachableFormulas().visible,formulaKey,tray:()=>regular?trayPages.flat():randomKinds,
     setRandom:on=>{regular=!on;if(on)startRandomThemes()},
     now:()=>physics.timing.timestamp,live:()=>Array.from(pieces.values()),
     queue:()=>reactions.pendingDrops||[],remove:world.remove,roomForDrop,
@@ -470,11 +470,19 @@ function visitModes(check){
 
 test('随机模式与所有常规组合中，可用材料的双物体配方能在图鉴查到且结果一致', () => {
   const key=game.reactionKind;
+  const regularFormulas=new Set();
   const pair=(a,b)=>[key(a),key(b)].sort().join('|');
   function check(groups){
     const items=new Map(game.tray().map(k=>[key(k),k]));
     const outcomes=new Map();
-    for(const {inputs,outputs,surface} of game.visible()){
+    const entries=game.visible();
+    if(groups==='随机'){
+      const mixed=new Set([...entries].map(game.formulaKey));
+      for(const id of regularFormulas)assert.ok(mixed.has(id),'随机模式缺少 '+id);
+    }else{
+      for(const entry of entries)regularFormulas.add(game.formulaKey(entry));
+    }
+    for(const {inputs,outputs,surface} of entries){
       for(const k of outputs)items.set(key(k),k);
       if(surface||inputs.length!==2)continue;
       const id=pair(...inputs);

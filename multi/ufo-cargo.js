@@ -134,6 +134,7 @@ function releaseCargoPiece(entry,now) {
   if(isFlutterKind(kind)&&now-entry.born>=butterflyLifetime)return null;
   const p=world.spawn(x,Math.max(y,entry.radius||22),kind,entry.radius);
   if(!p)return null;
+  markMixResult(p);
   Object.assign(p,cargoState(entry));
   if(p.isSquare){
     // squareChick advances one step on existing bricks; restore the stage exactly.
