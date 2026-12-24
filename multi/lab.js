@@ -1664,9 +1664,13 @@ function drawFullOrbit(p){
   if(moon)stamp('fullMoon',r,r,level);
   ctx.restore();
 }
-const earthKind=k=>k==='🌏';
+// Both direct contact and a close pass can put these bodies into orbit.
+function isOrbitalPair(center,kind){
+  if(center==='☀'||center==='sun')return kind==='🌏'||kind==='🪐';
+  return center==='🌏' && (kind==='🌙'||kind==='moon'||kind==='🛰');
+}
 function orbitDistance(c,p){
-  if(earthKind(c.kind) && p.kind==='🛰') return 58;
+  if(c.kind==='🌏' && p.kind==='🛰') return 58;
   return orbitRadius[c.kind];
 }
 function orbitMembers(c){
@@ -1707,7 +1711,7 @@ function bindLabOrbit(p,c,entry){
 function spaceContact(a,b){
   if(!galaxyActive())return false;
   for(const [p,q] of [[a,b],[b,a]]){
-    if(((p.kind==='☀'||p.kind==='sun')&&earthKind(q.kind))||(earthKind(p.kind)&&['🌙','moon','🛰'].includes(q.kind))){
+    if(isOrbitalPair(p.kind,q.kind)){
       if(!q.orbit)bindLabOrbit(q,p);
       return true;
     }
@@ -1721,7 +1725,7 @@ function orbitStep(p,list,now){
     let best=Infinity,host;
     for(const c of list){
       if(c===p||!labCenters.has(c.kind)||c.reaction)continue;
-      const specific=((c.kind==='☀'||c.kind==='sun') && earthKind(k))||(earthKind(c.kind)&&['🌙','moon','🛰'].includes(k));
+      const specific=isOrbitalPair(c.kind,k);
       if(!specific&&(labCenters.has(k)||c.orbit||sceneRecipe(k,c.kind)||isWaterDrop(k)||k==='💥'))continue;
       const d=Math.hypot(c.body.position.x-x,c.body.position.y-y);
       const gap=Math.abs(d-orbitDistance(c,p));

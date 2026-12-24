@@ -233,6 +233,49 @@ test('深海与太空混搭时，贝壳和虫合成的蜗牛也能搭火箭', ()
   assert.ok(shell.body.velocity.y<0);
 });
 
+test('外星人和地球合成环状行星，开启银河才绕太阳公转，关闭后落地', () => {
+  game.open(0);
+  const planet=game.spawn(340,195,'👽');
+  game.touch(planet,'🌏');
+  assert.equal(planet.kind,'🪐');
+  const sun=game.spawn(planet.body.position.x+120,planet.body.position.y,'☀');
+  game.tick(30);
+  assert.ok(!planet.orbit);
+  game.touch(game.spawn(95,175,'🐄'),'⭐');
+  const sides=new Set();
+  for(let i=0;i<24;i++){
+    game.tick(20);
+    assert.equal(planet.orbit?.center,sun);
+    const {x,y}=planet.body.position;
+    sides.add((x>sun.body.position.x?1:0)+(y>sun.body.position.y?2:0));
+  }
+  assert.equal(sides.size,4);
+  assert.ok(game.guide().includes('|sun|🌌|🪐|→'));
+  game.closeGuide();
+  document.querySelector('.galaxy-close').events.click[0]();
+  game.tick(180);
+  assert.ok(!planet.orbit);
+  assert.ok(planet.body.position.y>390);
+});
+
+test('混搭天气瓶时，环状行星与地球共享太阳的五个轨道位置', () => {
+  game.open(0,'weather');
+  game.touch(game.spawn(80,165,'🐄'),'⭐');
+  const sun=game.spawn(480,215,'sun');
+  const earths=Array.from({length:5},(_,i)=>{
+    const angle=i*2*Math.PI/5;
+    return game.spawn(480+155*Math.cos(angle),215+155*Math.sin(angle),'🌏');
+  });
+  const planet=game.spawn(555,215,'🪐',35);
+  game.tick(8);
+  assert.ok(earths.every(p=>p.orbit?.center===sun));
+  assert.ok(!planet.orbit);
+  game.remove(earths[0]);
+  game.tick(6);
+  assert.equal(planet.orbit?.center,sun);
+  assert.equal(sun.orbitGlow.count,5);
+});
+
 test('所有可选模组组合中，同一素材的别名能查到相同配方，且主体对应实际物体', () => {
   const {reactionKind,sceneRecipe,weatherBlocked}=game;
   const variants=new Map();
