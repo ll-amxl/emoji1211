@@ -120,7 +120,7 @@ const sunshineRules=new Map([
   ['ghost','puff','dispel','晴天驱散鬼魂'],
   ['seedling','tulip','bloom','向阳开花'],
   ['tulip','tulip','elongate','向阳生长'],
-  ...['hungry','angry','crying','frozen','surprised','smiling','calm','slightSmile','scream','overheated','teary']
+  ...['hungry','angry','crying','frozen','surprised','smiling','calm','slightSmile','scream','overheated','teary','😴','😤','🤮']
     .map(face=>[face,'happy','brighten','晴天好心情']),
   ...['ice','snowflake','snowman','snowfall'].map(k=>[k,'water','liquefy','晴天融雪'])
 ].map(([actor,result,effect,name])=>[actor,{
@@ -164,10 +164,12 @@ function drawSunlitPiece(p,t){
     weatherDot(Math.cos(angle)*d,Math.sin(angle)*d-r*.55*t,2.6*pulse,'#ffc44b');
   }
 }
-const snowFaceRules=new Map([...modules['reactions/ReactionRules'].yellowFaces]
-  .filter(k=>k!=='angry' && k!=='overheated')
-  .map(actor=>[actor,{actor,ingredient:'snowfall',result:'snowman',weather:true,
-    effect:'snowCover',duration:900,name:'降雪中有机会变为雪人'}]));
+function createSnowFaceRules(faces){
+  return new Map([...faces]
+    .filter(k=>k!=='angry' && k!=='overheated' && k!=='😤')
+    .map(actor=>[actor,{actor,ingredient:'snowfall',result:'snowman',weather:true,
+      effect:'snowCover',duration:900,name:'降雪中有机会变为雪人'}]));
+}
 const snowPackRule={actor:'snowman',ingredient:'snowfall',result:'snowman',
   effect:'snowGrow',duration:700,weather:true,name:'持续降雪使雪人长大'};
 function advancePoolIce(pool,now){

@@ -4,7 +4,7 @@
 // pieces (drag, rod, orbit, etc.). The beam still needs the original pose.
 const cargoStateKeys = [
   'meals','redWorms','appleFed','isSquare','extraMeals','heightScale','closed',
-  'beforeFreeze','snowFace','sleepRemaining','pollination','born','idleMs',
+  'beforeFreeze','snowFace','snowFaceRadius','sleepRemaining','pollination','born','idleMs',
   'airTime','emotionBurst','puffUntil','bigPuffUntil','exploded','hits'
 ];
 function cargoState(p) {

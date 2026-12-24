@@ -105,6 +105,9 @@ dialog::backdrop { background: #49423248; backdrop-filter: blur(3px); }
 .formula img { width: clamp(25px,7vw,36px); aspect-ratio: 1; object-fit: contain; }
 .formula svg { width: 17px; height: 17px; }
 .formula svg:last-child { width: 30px; height: 30px; }
+.formula:has(> :nth-child(7)) { gap:clamp(3px,1.35vw,12px); }
+.saucer-source { display:inline-flex; position:relative; }
+.formula .saucer-source img:last-child { position:absolute; bottom:-4px; right:-5px; width:55%; padding:1px; border-radius:50%; background:#fffefa; }
 .formula.bouquet-formula { gap:clamp(3px,1.2vw,11px); }
 .flower-choice { display:inline-flex; align-items:center; width:clamp(32px,8vw,48px); }
 .formula .flower-choice img { width:55%; }
@@ -381,5 +384,5 @@ dialog::backdrop { background: #49423248; backdrop-filter: blur(3px); }
   </div>
 </dialog>
 </div>
-<script src="matter.min.js"></script><script src="reaction-core.js?v=bread-meal-1"></script><script src="weather.js?v=identity-1"></script><script src="lab.js?v=ring-orbit-1"></script><script src="ocean-game.js?v=chamber-1"></script><script src="ufo-cargo.js?v=chamber-1"></script><script src="play.js?v=ring-orbit-1"></script>
+<script src="matter.min.js"></script><script src="reaction-core.js?v=reactions-2"></script><script src="weather.js?v=reactions-2"></script><script src="lab.js?v=reactions-2"></script><script src="ocean-game.js?v=chamber-1"></script><script src="ufo-cargo.js?v=reactions-2"></script><script src="play.js?v=reactions-2"></script>
 </body></html>

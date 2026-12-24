@@ -11,7 +11,8 @@ const labPages = [
 const labRules=labPages.flatMap((list,page)=>list.split(' ').filter(Boolean).map(token=>{
   const [actor,ingredient,...product]=[...token];
   const result=product.join('');
-  return {actor,ingredient,result,page,effect:'fusion',duration:result==='🛸'?760:520,name:result==='🛸'?'飞碟合成后悬停离场':'实验室合成'};
+  const orbitHost=page===0 ? ({'🌙':'🌏','🛰':'🪐'})[result] : undefined;
+  return {actor,ingredient,result,page,orbitHost,effect:'fusion',duration:result==='🛸'?760:520,name:result==='🛸'?'飞碟合成后悬停离场':'实验室合成'};
 }));
 const angerStages=[...'😌😤😡'];
 const oceanTrash=new Set(['💩']);
@@ -380,8 +381,8 @@ function finishLabReaction(p,rule){
   p.altitude=undefined;
   p.closed=false;
   p.orbit=null;
-  // A watered flower already has the correct sprite and collision radius.
-  if(p.kind==='🌻'||p.kind==='🌹'){
+  // Flower transformations keep the single growth step, including wilting and revival.
+  if(p.kind==='🌻'||p.kind==='🌹'||p.kind==='🥀'||(p.kind==='🌷'&&rule.actor==='🥀')){
     delete p.popElapsed;
     if(hasLab(1))p.pollen=now;
     return;
@@ -421,10 +422,10 @@ function finishLabReaction(p,rule){
   if(!p.body.isStatic) Body.setVelocity(p.body,{x:x<width/2?2:-2,y:-5});
   if(p.kind==='☄'){p.hits=0;Body.setVelocity(p.body,{x:x<width/2?10:-10,y:-6})}
   if(p.kind==='💥'){p.exploded=true;labPush(p,15)}
-  if(p.kind==='🌙'||p.kind==='🛰'){
-    const kind=p.kind==='🌙'?'🌏':'🪐';
+  if(rule.orbitHost){
+    const kind=rule.orbitHost;
     deliverProduct(kind,()=>{
-      const center=world.spawn(Math.min(width-110,Math.max(110,x)),height*.48,kind);
+      const center=world.spawn(Math.min(width-110,Math.max(110,x)),height*.48,kind,sizes[kind]||22);
       if(center && galaxyActive() && pieces.has(p.body.id))bindLabOrbit(p,center,-Math.PI/2);
     });
   }
@@ -1667,6 +1668,7 @@ function drawFullOrbit(p){
 // Both direct contact and a close pass can put these bodies into orbit.
 function isOrbitalPair(center,kind){
   if(center==='☀'||center==='sun')return kind==='🌏'||kind==='🪐';
+  if(center==='🪐')return kind==='🛰';
   return center==='🌏' && (kind==='🌙'||kind==='moon'||kind==='🛰');
 }
 function orbitDistance(c,p){

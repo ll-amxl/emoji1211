@@ -300,6 +300,7 @@ const extraSleepRules=['cat','turtle','ox','cow','horse','zebra','alien','🐝',
 }));
 const sleepers=new Map([findRecipe('chick','moon'),...extraSleepRules].map(rule=>[reactionKind(rule.actor),rule]));
 const yellowFaces=modules['reactions/ReactionRules'].yellowFaces;
+const snowFaceRules=createSnowFaceRules(new Set([...yellowFaces,...Array.from(labFaces,reactionKind)]));
 const bouquetGifts=new Map();
 const chiliMeals=new Map();
 for(const actor of [...yellowFaces,...labFaces]){
@@ -623,7 +624,7 @@ function updateFishing(now) {
   const targets = [...pieces.values()].filter(p=>!p.vortex && (isSmallFish(p.kind)||p.kind==='dollar'||p.kind==='money') && !p.reaction && p.body!==drag?.body);
   const fish=targets.filter(p=>isSmallFish(p.kind));
   for (const rod of pieces.values()) {
-    if (rod.kind!=='rod'||rod.vortex) continue;
+    if (rod.kind!=='rod'||rod.vortex||(rod.body===drag?.body&&!preview.hidden)) continue;
     const {x,y} = rod.body.position;
     const surface = waterline(pool,x,now);
     const fishing = pool.volume>0 && (Math.abs(y-surface)<rod.radius+12 || (rod.catch && y<surface));
@@ -845,7 +846,7 @@ function ejectCargo(entry,index,count){
     Body.setAngularVelocity(product.body,vx*.025);
     product.popElapsed=0;
   }
-  if(!entry.muted)announceReaction(entry.rule,entry.kind,entry.inputs);
+  if(!entry.muted)announceReaction(entry.rule,stateResults[entry.rule.effect]?.[0]||entry.kind,entry.inputs);
 }
 function updateSpace(now) {
   const {dish,flight} = antenna;
@@ -1118,11 +1119,24 @@ function hitBody(point, touch = false) {
   }
   return nearest;
 }
+// A dragged body is clamped to the arena. Its off-screen preview must not
+// push or react with pieces resting against the left wall.
+function setDiscardPreview(outside){
+  const filter=drag.body.collisionFilter;
+  if(outside){
+    drag.savedMask??=filter.mask;
+    filter.mask=0;
+  }else if(drag.savedMask!==undefined){
+    filter.mask=drag.savedMask;
+    delete drag.savedMask;
+  }
+  preview.hidden=!outside;
+}
 function releaseDrag(event) {
   if (!drag || (event && event.pointerId !== drag.id)) return;
   const { body, id, velocity, lastMove, moved } = drag;
+  setDiscardPreview(false);
   drag = null;
-  preview.hidden = true;
   bin.classList.remove('ready');
   bin.classList.remove('pouring');
   preview.classList.remove('tipping');
@@ -1192,7 +1206,7 @@ canvas.addEventListener('pointermove', event => {
     drag.lastMove = performance.now();
     bin.classList.toggle('ready', overBin(event));
     drag.overBin=overBin(event);
-    preview.hidden = point.x >= 0;
+    setDiscardPreview(point.x<0);
     if (!preview.hidden) {
       const piece = pieces.get(drag.body.id);
       preview.src = art[piece.contents?.length ? "jar_"+piece.contents[0] : piece.isSquare ? 'squareChick' : piece.sleepRemaining && piece.kind==='chick' ? 'sleep' : piece.kind].src;
@@ -2209,6 +2223,7 @@ function frame(now){
         if (!p.body.isStatic) Body.setVelocity(p.body,{x:p.body.velocity.x,y:-5.6});
       }
       if(active?.rule.group===emotionGroup||active?.rule.ingredient==='💐'||active?.rule.ingredient==='chili'||
+        (active?.fromSun && active.rule.result==='happy' && hasLab(emotionGroup))||
         (active?.rule.group===breadGroup&&active.rule.effect==='eat')||active?.rule.relief)resizeEmotion(p,active,step);
       const meltPool=hydro && active?.rule.effect==='melt' ? reactions.water.mainPool : null;
       const beforeMelt=meltPool && meltPool.volume+meltPool.incoming;
@@ -2609,6 +2624,17 @@ function atlasIcon(kind, label) {
   image.alt = label;
   return image;
 }
+function restoreFaceIcon(){
+  const icon=formulaMark('M5 8a9 9 0 1 1-1 6M5 3v5h5M10 11v1m5-1v1m-6 3q3.5 4 7 0');
+  icon.style.color='#b88122';
+  return icon;
+}
+function saucerIcon(source){
+  const icon=document.createElement('span');
+  icon.className='saucer-source';
+  icon.append(atlasIcon('ufo','飞碟'),atlasIcon(source,source==='dish'?'天线召唤':'外星人合成'));
+  return icon;
+}
 function formulaMark(pathData) {
   const ns='http://www.w3.org/2000/svg';
   const svg=document.createElementNS(ns,'svg');
@@ -2656,7 +2682,7 @@ function themeKinds(inputs){
   do{
     size=kinds.size;
     for(const rule of atlasRules){
-      if(rule.result && kinds.has(rule.actor) && kinds.has(rule.ingredient))kinds.add(rule.result);
+      if(rule.result && rule.effect!=='thaw' && kinds.has(rule.actor) && kinds.has(rule.ingredient))kinds.add(rule.result);
     }
   }while(kinds.size!==size);
   return kinds;
@@ -2671,7 +2697,8 @@ const tropicalMixedRules=[
 for (const rule of [...atlasRules,angerRelayRule,heatRelayRule,...tropicalMixedRules,...giftGuide,...chiliGuide]) {
   // Show one formula even when both the water and lab trays are selected.
   if(rule.sharedLab!==undefined && rule.group!==undefined)continue;
-  const [kind, label] = rule.effect==='dash' ? [rule.actor,rule.name] :
+  const [kind, label] = rule.effect==='thaw' ? [null,'冻僵前的表情'] :
+    rule.effect==='dash' ? [rule.actor,rule.name] :
     stateResults[rule.effect] || [rule.result, artwork[rule.result][0]];
   const row = document.createElement('li');
   if(rule.ingredient==='💐')row.dataset.bouquet='gift';
@@ -2698,7 +2725,7 @@ for (const rule of [...atlasRules,angerRelayRule,heatRelayRule,...tropicalMixedR
   const formula = document.createElement('span');
   formula.className = 'formula';
   const faceFirst=yellowFaces.has(rule.actor) || labFaces.has(rule.actor);
-  if (faceFirst || rule.effect==='mount') {
+  if (kind && (faceFirst || rule.effect==='mount')) {
     const face=faceFirst ? rule.actor : rule.ingredient;
     const item=faceFirst ? rule.ingredient : rule.actor;
     atlasFaces.set(row,{face,item,kind,formula,rule});
@@ -2706,7 +2733,10 @@ for (const rule of [...atlasRules,angerRelayRule,heatRelayRule,...tropicalMixedR
   formula.setAttribute('aria-hidden','true');
   formula.append(atlasIcon(rule.actor, ''), formulaMark('M5 12h14M12 5v14'),
     atlasIcon(rule.ingredient, ''), formulaMark('M3 12h17m-6-6 6 6-6 6'));
-  if (kind) {
+  if(rule.effect==='thaw'){
+    formula.append(restoreFaceIcon());
+    row.setAttribute('aria-label','冻僵脸遇火恢复冻僵前的表情');
+  }else if (kind) {
     const result = atlasIcon(kind, label);
     if(rule.effect==='collectPollen')result.className='pollen-icon';
     if(rule.effect==='pollinate')formula.children[0].className='pollen-icon';
@@ -2723,6 +2753,7 @@ for (const rule of [...atlasRules,angerRelayRule,heatRelayRule,...tropicalMixedR
       formula.append(formulaMark('M4 4l-2 6m10-5-4 14m12-9-3 10'));
     }
     if(rule.effect==='cashLift')formula.append(atlasIcon('rod','保留鱼竿'));
+    if(rule.orbitHost)formula.append(atlasIcon(rule.orbitHost,'保留中心天体'));
     formula.append(result);
     if(rule.alternate){
       formula.append(formulaMark('M16 4 8 20'),atlasIcon(rule.alternate,'绿叶'));
@@ -2731,19 +2762,18 @@ for (const rule of [...atlasRules,angerRelayRule,heatRelayRule,...tropicalMixedR
     if(rule.effect==='hunt')formula.append(formulaMark('M4 12h16m-7-7 7 7-7 7'));
     if(rule.effect==='bubbleLift')formula.append(formulaMark('M12 21V3m-7 7 7-7 7 7'));
     if(rule.actor==='snowman' && rule.ingredient==='fire'){
-      const restore=formulaMark('M5 8a9 9 0 1 1-1 6M5 3v5h5M10 11v1m5-1v1m-6 3q3.5 4 7 0');
-      restore.style.color='#b88122';
-      formula.append(formulaMark('M16 4 8 20'),restore);
+      formula.append(formulaMark('M16 4 8 20'),restoreFaceIcon());
       row.setAttribute('aria-label','雪人遇火融化成水，表情变成的雪人恢复原表情');
     }
     if(rule.aquatic) formula.append(formulaMark('M16 4 8 20'),atlasIcon(rule.aquatic,'积水中有60%概率长成水草'));
-    if (rule.effect==='pumpkinBurst') formula.append(atlasIcon(kind,label));
+    if(rule.effect==='pumpkinBurst'||kind==='popcorn')formula.append(atlasIcon(kind,label));
+    if(rule.effect==='haunt')formula.append(atlasIcon(kind,label),atlasIcon(kind,label));
   } else {
     formula.append(formulaMark('M3 6h3c5 0 7 12 12 12h3m-3-3 3 3-3 3M3 18h3c2 0 4-2 5-4m2-4c2-3 3-4 5-4h3m-3-3 3 3-3 3'));
   }
   row.append(formula);
   atlasList.append(row);
-  creatorFormulas.push({row,rule,inputs:[rule.actor,rule.ingredient],outputs:[kind,rule.aquatic,rule.alternate].filter(Boolean),formula,face:atlasFaces.get(row),label:rule.name});
+  creatorFormulas.push({row,rule,inputs:[rule.actor,rule.ingredient],outputs:[kind,rule.orbitHost,rule.aquatic,rule.alternate].filter(Boolean),formula,face:atlasFaces.get(row),label:row.getAttribute('aria-label')});
 }
 // A stack denotes a choice for each of the three slots. Repeated flowers count.
 function bouquetFormula(flowers){
@@ -2834,12 +2864,13 @@ for(const [actor,result,label] of [
   creatorFormulas.push({row,inputs:['rod','caterpillar'],outputs:[],formula,label});
 }
 for(const [group,a,b,out,description] of [
-  [0,'🛸','🐄','abduct','飞碟吸走奶牛后离场'],
+  [0,'🛸','🐄','abduct','外星人和火箭合成的飞碟吸走奶牛后离场'],
   [0,'🌌','🕳','weightless','银河中黑洞消失后短暂失重'],
   [0,'☀','🌏','orbit','地球围绕太阳公转'],
   [0,'☀','🪐','orbit','环状行星围绕太阳公转'],
   [0,'🌏','🌙','orbit','月亮绕地球公转'],
   [0,'🌏','🛰','orbit','卫星绕地球公转'],
+  [0,'🪐','🛰','orbit','卫星绕环状行星公转'],
   [1,'tap','🌷','closedFlower','轻点花朵开合并撒出花粉']
 ]){
   const row=document.createElement('li');
@@ -2849,7 +2880,7 @@ for(const [group,a,b,out,description] of [
   const formula=document.createElement('span');
   formula.className='formula';
   if(orbit)formula.append(atlasIcon('🌌','银河环境'),formulaMark('M12 4v16'));
-  formula.append(atlasIcon(a,''),formulaMark('M5 12h14M12 5v14'),atlasIcon(b,''),formulaMark('M3 12h17m-6-6 6 6-6 6'));
+  formula.append(out==='abduct'?saucerIcon('alien'):atlasIcon(a,''),formulaMark('M5 12h14M12 5v14'),atlasIcon(b,''),formulaMark('M3 12h17m-6-6 6 6-6 6'));
   if(out==='orbit'){
     const path=document.createElement('span');
     path.className='guide-orbit';
@@ -2876,13 +2907,15 @@ creatorFormulas.push({row:signalRow,inputs:['dish'],outputs:['ufo'],formula:sign
 function appendSpaceRecipe(input,result) {
   const row = document.createElement('li');
   row.dataset.space = 'yes';
+  const label='天线模组的飞碟把'+artwork[input][0]+'变成'+artwork[result][0];
+  row.setAttribute('aria-label',label);
   const formula = document.createElement('span');
   formula.className = 'formula';
-  formula.append(atlasIcon('ufo','飞碟'),formulaMark('M5 12h14M12 5v14'),
+  formula.append(saucerIcon('dish'),formulaMark('M5 12h14M12 5v14'),
     atlasIcon(input,artwork[input][0]),formulaMark('M3 12h17m-6-6 6 6-6 6'),atlasIcon(result,artwork[result][0]));
   row.append(formula);
   atlasList.append(row);
-  creatorFormulas.push({row,inputs:['ufo',input],outputs:[result],formula,label:'飞碟转化'});
+  creatorFormulas.push({row,inputs:['ufo',input],outputs:[result],formula,label});
 }
 for (const [input,results] of Object.entries(soloResults)) {
   for (const result of results) appendSpaceRecipe(input,result);
@@ -2995,6 +3028,28 @@ let viewingEmoji, pinnedEmoji;
 function formulaKey({inputs,outputs,surface}){
   return [surface?'pool':'',...inputs.map(reactionKind).sort(),'→',...outputs.map(reactionKind)].join('|');
 }
+// Action and weather recipes belong to both the current guide and the emoji index.
+function addActionFormula(inputs,outputs,label,enabled){
+  const row=document.createElement('li'),formula=document.createElement('span');
+  row.setAttribute('aria-label',label);
+  formula.className='formula';
+  for(const side of [inputs,outputs]){
+    if(side===outputs)formula.append(formulaMark('M3 12h17m-6-6 6 6-6 6'));
+    side.forEach((kind,i)=>{
+      if(i)formula.append(formulaMark('M5 12h14M12 5v14'));
+      formula.append(atlasIcon(kind,''));
+    });
+  }
+  row.append(formula);
+  atlasList.append(row);
+  creatorFormulas.push({row,inputs,outputs,formula,label,enabled});
+}
+for(const rule of jarRules)addActionFormula(['tap',rule.result],[rule.ingredient],'点击天气瓶释放天气');
+addActionFormula(['bucket','water'],['bucket'],'水桶盛水');
+addActionFormula(['bucket'],['water'],'倾倒水桶');
+for(const fish of ['fish','🐠'])addActionFormula(['rod',fish],[fish,'wing'],'在水中钓鱼，有机会长出翅膀飞走');
+addActionFormula(['🥰'],['❤'],'爱心散开',inLab);
+addActionFormula(['jar_rain_cloud','snowflake','sun'],['rainbow'],'降雨期间，雪花遇到太阳形成彩虹');
 function buildEmojiIndex(){
   const index=new Map(),seen=new Set();
   // Both named pieces and lab symbols use the same artwork files.
@@ -3011,25 +3066,7 @@ function buildEmojiIndex(){
       index.get(id).entries.add(entry);
     }
   }
-  function extra(inputs,outputs,label,face){
-    const formula=document.createElement('span');
-    formula.className='formula';
-    for(const side of [inputs,outputs]){
-      if(side===outputs)formula.append(formulaMark('M3 12h17m-6-6 6 6-6 6'));
-      side.forEach((kind,i)=>{
-        if(i)formula.append(formulaMark('M5 12h14M12 5v14'));
-        formula.append(atlasIcon(kind,''));
-      });
-    }
-    add({inputs,outputs,formula,label,face});
-  }
   for(const entry of creatorFormulas)add(entry);
-  for(const rule of jarRules)extra(['tap',rule.result],[rule.ingredient],'释放天气');
-  extra(['bucket','water'],['bucket'],'水桶盛水');
-  extra(['bucket'],['water'],'倾倒水桶');
-  for(const fish of ['fish','🐠'])extra(['rod',fish],[fish,'wing'],'钓鱼时有机会飞走');
-  extra(['🥰'],['❤'],'爱心散开');
-  extra(['snowflake','sun','rain_cloud'],['rainbow'],'雨中彩虹');
   return index;
 }
 function showEmoji(button,entry){
@@ -3124,7 +3161,8 @@ emojiMode.addEventListener('click',()=>changeAtlasMode(true));
 // two-body recipes must agree with the live collision rules in this session.
 const indirectAtlasRules=new Set([emergeRule,treeTapRule,...pollenRules,pollinateRule,
   ...jarRules,...snowFaceRules.values(),snowPackRule,...sunshineRules.values(),angerRelayRule,heatRelayRule]);
-function atlasRuleEnabled({row,rule}){
+function atlasRuleEnabled({row,rule,enabled}){
+  if(enabled && !enabled())return false;
   const {lab,bouquet,spicy,space}=row.dataset;
   if(bouquet==='trio')return bouquetGroups.some(hasLab);
   if(spicy==='roast')return hasLab(2);
@@ -3150,7 +3188,6 @@ function reachableFormulas(){
       visible.add(entry);
       for(const kind of entry.outputs)available.add(reactionKind(kind));
     }
-    if(inLab() && canUse('🥰'))available.add(reactionKind('❤'));
   }while(previousSize!==available.size);
   return {visible,flowers:bouquetRule.choices.filter(canUse)};
 }

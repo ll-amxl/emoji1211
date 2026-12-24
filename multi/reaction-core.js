@@ -725,7 +725,8 @@ class ReactionEngine {
         if(rule.effect==='snowGrow' || (actor.kind==='snowman' && (rule.result==='water'||rule.restoreSnow))){
             reaction.startRadius ??= actor.radius;
             const u=Math.min(1,Math.max(0,(progress-.18)/.82));
-            const target=rule.effect==='snowGrow' ? reaction.startRadius+9 : config_1.arena.radius;
+            const restoredRadius=rule.restoreSnow ? actor.snowFaceRadius : undefined;
+            const target=rule.effect==='snowGrow' ? reaction.startRadius+9 : (restoredRadius??config_1.arena.radius);
             const radius=reaction.startRadius+(target-reaction.startRadius)*u*u*(3-2*u);
             (0, resizeBody_1.resizeBody)(body,radius/actor.radius,radius/actor.radius);
             actor.radius=radius;
@@ -782,9 +783,13 @@ class ReactionEngine {
                 world.spawn(x, y, (0, catalog_1.randomKind)());
             return;
         }
-        if(rule.effect==='snowCover')actor.snowFace=actor.kind;
+        if(rule.effect==='snowCover'){
+            actor.snowFace=actor.kind;
+            actor.snowFaceRadius=actor.radius;
+        }
         if(actor.kind==='snowman' && rule.result!=='snowman'){
             delete actor.snowFace;
+            delete actor.snowFaceRadius;
             if(actor.reactionCounts)delete actor.reactionCounts.snowGrow;
             if(!rule.restoreSnow)delete actor.beforeFreeze;
         }

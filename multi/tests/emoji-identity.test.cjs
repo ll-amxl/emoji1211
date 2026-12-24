@@ -19,7 +19,7 @@ function element() {
     append(...nodes) { children.push(...nodes); },
     replaceChildren(...nodes) { children.splice(0, children.length, ...nodes); },
     getBoundingClientRect: () => ({width:960, height:430, left:0, top:0, right:960, bottom:430}),
-    getContext(){return {scale(){}}}, prepend(){}, focus(){},
+    getContext(){return {scale(){}}}, prepend(){}, focus(){}, setPointerCapture(){}, hasPointerCapture(){return false},
     setAttribute(k,v){attrs.set(k,v)}, getAttribute(k){return attrs.get(k)},
     showModal(){this.open=true}, close(){this.open=false}
   };
@@ -61,6 +61,8 @@ const game = vm.runInContext(`(()=>{
   }
   return {open,tick,touch,spawn:world.spawn,emptyJar,advanceSnowfall,reactionKind,sceneRecipe,
     aliases,atlasRules,themeList,weatherBlocked,guide,closeGuide:()=>atlas.close(),
+    visible:()=>reachableFormulas().visible,tray:()=>regular?trayPages.flat():randomKinds,
+    setRandom:on=>{regular=!on;if(on)startRandomThemes()},
     now:()=>physics.timing.timestamp,live:()=>Array.from(pieces.values()),
     queue:()=>reactions.pendingDrops||[],remove:world.remove,roomForDrop,
     flight:()=>antenna.flight,callShip,foodProducts,burst:world.burstFood,
@@ -276,6 +278,121 @@ test('混搭天气瓶时，环状行星与地球共享太阳的五个轨道位�
   assert.equal(sun.orbitGlow.count,5);
 });
 
+test('拖往垃圾桶的火焰不会烤到左侧的小鸡，拖回场内恢复碰撞', () => {
+  game.open('regular');
+  const chick=game.spawn(22,400,'chick');
+  const flame=game.spawn(320,171,'fire');
+  const canvas=document.querySelector('canvas');
+  const pointer=(type,x,y)=>canvas.events[type][0]({
+    type,button:0,pointerId:1,clientX:x,clientY:y,preventDefault(){}
+  });
+  pointer('pointerdown',320,171);
+  pointer('pointermove',-64,450);
+  game.tick(30);
+  assert.equal(game.live().length,2);
+  assert.ok(!chick.reaction);
+  pointer('pointermove',22,400);
+  game.tick(3);
+  assert.equal(chick.reaction?.rule.effect,'roast');
+  assert.ok(!game.live().includes(flame));
+});
+
+test('枯萎再复苏的花保持原有尺寸，也保留一次成长上限', () => {
+  game.open(1);
+  const flower=game.spawn(300,210,'🌷');
+  game.touch(flower,'💧');
+  const grown=flower.radius;
+  assert.ok(grown>22);
+  game.touch(flower,'❄');
+  assert.equal(flower.kind,'🥀');
+  game.touch(flower,'☀');
+  assert.equal(flower.kind,'🌷');
+  assert.equal(flower.radius,grown);
+  game.touch(flower,'💧');
+  assert.equal(flower.radius,grown);
+  assert.equal(flower.reactionCounts.elongate,1);
+});
+
+test('晴天唤醒情绪模组里的睡脸，雪人遇火后恢复原脸和尺寸', () => {
+  game.open(4,'weather',2);
+  const face=game.spawn(200,150,'😌');
+  game.touch(face,'🌙');
+  assert.equal(face.kind,'😴');
+  const jar=game.spawn(750,100,'jar');
+  jar.contents=['sun'];
+  game.emptyJar(jar);
+  game.tick(210);
+  assert.equal(game.reactionKind(face.kind),'happy');
+  game.open(4,'weather');
+  const heart=game.spawn(180,210,'😍',30);
+  const hot=game.spawn(700,210,'😤');
+  game.advanceSnowfall({age:1000,hits:new Set(),snowDue:new Map([[heart.body.id,0],[hot.body.id,0]])});
+  game.tick();
+  assert.equal(hot.kind,'😤');
+  assert.equal(heart.kind,'snowman');
+  game.touch(heart,'snowflake');
+  assert.ok(heart.radius>30);
+  game.touch(heart,'fire');
+  assert.equal(heart.kind,'😍');
+  assert.equal(heart.radius,30);
+  assert.equal(heart.snowFaceRadius,undefined);
+});
+
+test('环状行星合成卫星后保持大小，绕日时也能带卫星', () => {
+  game.open(0);
+  game.touch(game.spawn(95,175,'🐄'),'⭐');
+  const sun=game.spawn(410,220,'☀');
+  const planet=game.spawn(535,210,'👽');
+  game.touch(planet,'🌏');
+  const size=planet.radius;
+  game.touch(planet,'🚀',true);
+  const host=game.live().find(p=>p.kind==='🪐');
+  const satellite=game.live().find(p=>p.kind==='🛰');
+  assert.equal(host.radius,size);
+  assert.equal(host.orbit?.center,sun);
+  assert.equal(satellite.orbit?.center,host);
+  game.remove(satellite);
+  const extra=game.spawn(host.body.position.x+90,host.body.position.y,'🛰');
+  game.tick(4);
+  assert.equal(extra.orbit?.center,host);
+  const guide=game.guide();
+  game.closeGuide();
+  assert.ok(guide.includes('|rocket|🪐|→|🛰|🪐'));
+  assert.ok(guide.includes('|🌌|🛰|🪐|→'));
+});
+
+test('飞碟里的睡眠反应保留主体，播报显示睡眠图标', () => {
+  game.open('space',2);
+  game.spawn(120,190,'🐢');
+  game.spawn(784,110,'moon');
+  game.callShip(0);
+  game.tick(310);
+  const turtle=game.live()[0];
+  assert.equal(turtle.kind,'🐢');
+  assert.ok(turtle.sleepRemaining>0);
+  const note=document.querySelector('.reaction-feed').children.at(-1);
+  assert.equal(note.children.at(-1).src,'twemoji/1f4a4.svg');
+});
+
+test('当前图鉴呈现解冻还原、天气瓶和钓鱼交互，单选小鸡不误列', () => {
+  game.open('weather');
+  const weather=game.guide();
+  game.closeGuide();
+  assert.ok(weather.includes('|fire|frozen|→'));
+  assert.ok(!weather.includes('|fire|frozen|→|slightSmile'));
+  assert.ok(weather.includes('|jar_rain_cloud|tap|→|rain_cloud'));
+  assert.ok(weather.includes('|jar_rain_cloud|snowflake|sun|→|rainbow'));
+  game.open('hydro',3);
+  const water=game.guide();
+  game.closeGuide();
+  assert.ok(water.includes('|bucket|water|→|bucket'));
+  assert.ok(water.includes('|fish|rod|→|fish|wing'));
+  assert.ok(water.includes('|rod|🐠|→|🐠|wing'));
+  game.open('regular');
+  assert.ok(!game.guide().some(key=>/bucket|rod|jar_/.test(key)));
+  game.closeGuide();
+});
+
 test('所有可选模组组合中，同一素材的别名能查到相同配方，且主体对应实际物体', () => {
   const {reactionKind,sceneRecipe,weatherBlocked}=game;
   const variants=new Map();
@@ -295,19 +412,57 @@ test('所有可选模组组合中，同一素材的别名能查到相同配方�
     return [reactionKind(r.actor),reactionKind(r.ingredient),reactionKind(r.result),
       r.effect,r.duration,r.group,!!weatherBlocked(r)].join('|');
   }
+  visitModes(()=>{
+    for(const [a,b] of pairs.values()){
+      const expected=signature(a,b);
+      for(const x of variants.get(a)??[a])for(const y of variants.get(b)??[b]){
+        assert.equal(signature(x,y),expected);
+        assert.equal(signature(y,x),expected);
+      }
+    }
+  });
+});
+
+function visitModes(check){
   const ids=game.themeList.map(t=>t.lab??t.flag);
   function visit(groups,start){
     if(groups.length){
       game.open(...groups);
-      for(const [a,b] of pairs.values()){
-        const expected=signature(a,b);
-        for(const x of variants.get(a)??[a])for(const y of variants.get(b)??[b]){
-          assert.equal(signature(x,y),expected);
-          assert.equal(signature(y,x),expected);
-        }
-      }
+      check(groups);
     }
     if(groups.length<3)for(let i=start;i<ids.length;i++)visit([...groups,ids[i]],i+1);
   }
   visit([],0);
+}
+
+test('随机模式与所有常规组合中，可用材料的双物体配方能在图鉴查到且结果一致', () => {
+  const key=game.reactionKind;
+  const pair=(a,b)=>[key(a),key(b)].sort().join('|');
+  function check(groups){
+    const items=new Map(game.tray().map(k=>[key(k),k]));
+    const outcomes=new Map();
+    for(const {inputs,outputs,surface} of game.visible()){
+      for(const k of outputs)items.set(key(k),k);
+      if(surface||inputs.length!==2)continue;
+      const id=pair(...inputs);
+      if(!outcomes.has(id))outcomes.set(id,new Set());
+      for(const k of outputs)outcomes.get(id).add(key(k));
+    }
+    const choices=[...items.values()];
+    for(let i=0;i<choices.length;i++)for(let j=i;j<choices.length;j++){
+      const a=choices[i],b=choices[j],rule=game.sceneRecipe(a,b);
+      if(!rule||game.weatherBlocked(rule))continue;
+      const results=outcomes.get(pair(a,b));
+      const message=groups+' · '+a+' + '+b+' · '+rule.effect;
+      assert.ok(results,message);
+      // Thaw restores the individual face stored on the body.
+      if(rule.result && rule.effect!=='thaw')assert.ok(results.has(key(rule.result)),message);
+    }
+    const displayed=game.guide();
+    game.closeGuide();
+    assert.equal(displayed.length,new Set(displayed).size);
+  }
+  visitModes(check);
+  game.setRandom(true);
+  try{ check('随机'); }finally{ game.setRandom(false); }
 });
