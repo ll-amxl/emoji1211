@@ -7,11 +7,8 @@ const weatherTypes = {
 function weatherState() {
   return reactions.weather ??= {queue:[], bursts:[], scene:null};
 }
-function jarWeatherKind(kind) {
-  return kind==='🌧' ? 'rain_cloud' : kind;
-}
 function captureWeather(jar,item) {
-  const kind=jarWeatherKind(item.kind);
+  const kind=reactionKind(item.kind);
   if (!weatherTypes[kind] || jar.contents.length || jar.capture || item.reaction) return;
   for (const p of pieces.values()) {
     if (p.contents?.[0]===kind || p.capture?.kind===kind) return;
@@ -134,7 +131,7 @@ function advanceSunshine(scene){
   for(const p of pieces.values()){
     // Keep the existing wake-up fade, including for later naps during this sunny spell.
     if(p.sleepRemaining)p.sleepRemaining=Math.min(p.sleepRemaining,800);
-    const rule=sunshineRules.get(p.kind==='🌷'?'tulip':p.kind);
+    const rule=sunshineRules.get(reactionKind(p.kind));
     if(!rule||p.reaction||p.cooldown||p.body===drag?.body||p.body.isStatic||p.ascent)continue;
     if(rule.effect==='elongate' && p.reactionCounts?.elongate)continue;
     const id=p.body.id;
@@ -290,7 +287,7 @@ function advanceSnowfall(scene){
   const remaining=weatherTypes.snowfall[0]-scene.age;
   for(const p of pieces.values()){
     const growing=p.kind==='snowman';
-    const rule=growing?snowPackRule:snowFaceRules.get(p.kind);
+    const rule=growing?snowPackRule:snowFaceRules.get(reactionKind(p.kind));
     if(!rule || p.reaction || remaining<rule.duration)continue;
     const id=p.body.id;
     if(!growing && scene.hits.has(id))continue;

@@ -11,6 +11,20 @@ artwork.zzz=['睡眠','1f4a4'];
 for (const symbol of labSymbols) {
   artwork[symbol]=[symbol,[...symbol].map(c=>c.codePointAt(0).toString(16)).join('-')];
 }
+// Match every spelling of a Twemoji asset, including outcomes absent from the tray.
+// Only lookups use these keys. The original piece keeps its identity and state.
+const aliases=new Map(), symbolsByKind=new Map();
+{
+  const primary=new Map();
+  for(const [kind,[,file]] of Object.entries(artwork)){
+    if(!primary.has(file))primary.set(file,kind);
+    const key=primary.get(file);
+    if(key!==kind)aliases.set(kind,key);
+    if(labSymbols.has(kind))symbolsByKind.set(key,kind);
+  }
+}
+function reactionKind(kind){return aliases.get(kind)??kind}
+function labSymbol(kind){return symbolsByKind.get(reactionKind(kind))}
 function loadArt(key, file) {
   const image = new Image();
   image.src = 'twemoji/' + file + '.svg';
@@ -105,7 +119,8 @@ const world = {
   spawn(x,y,kind,radius=22) {
     if(oceanAtLimit(kind))return null;
     if (pieces.size >= 55) world.remove([...pieces.values()].find(p=>p.kind!=='dish'));
-    if(angerStages.includes(kind) && hasLab(emotionGroup))radius=emotionSizes[kind];
+    const face=labSymbol(kind);
+    if(hasLab(emotionGroup) && angerStages.includes(face))radius=emotionSizes[face];
     if (kind==='jar') radius=56;
     if (kind==='🦈') radius=Math.max(radius,37);
     if (kind==='rod') radius=Math.max(radius,30);
@@ -141,7 +156,7 @@ function announceReaction(rule, result, inputs=[rule.actor,rule.ingredient]) {
   reactionFeed.replaceChildren(note);
 }
 function isWaterDrop(kind) {
-  return kind==='water' || kind==='💧';
+  return reactionKind(kind)==='water';
 }
 function collide({pairs,name}) {
   for (const pair of pairs) {
@@ -173,8 +188,8 @@ function collide({pairs,name}) {
     const recipe=sceneRecipe(a.kind,b.kind);
     if((a.sleepRemaining || b.sleepRemaining) && (!recipe || recipe.effect==='sleep'))continue;
     if (weatherBlocked(recipe)) continue;
-    if (hydro && (a.kind==='caterpillar' || b.kind==='caterpillar')) {
-      const worm = a.kind==='caterpillar' ? a : b;
+    if (hydro && (a.rod || b.rod)) {
+      const worm = a.rod ? a : b;
       const other = worm===a ? b : a;
       if (worm.rod && isSmallFish(other.kind)) {
         if (!hydro.ice?.solid && !other.meal && !other.reaction && other.body!==drag?.body && !(other.hookedUntil>physics.timing.timestamp)) {
@@ -217,7 +232,7 @@ function collide({pairs,name}) {
     if (pieces.size < before && reactions.weather?.scene?.kind==='rain_cloud') {
       const active=a.reaction || b.reaction;
       if (active?.rule.aquatic) reactions.weather.scene.hits.add((a.reaction?a:b).body.id);
-      if (active?.rule.actor==='snowflake' && active.rule.ingredient==='sun') {
+      if (reactionKind(active?.rule.actor)==='snowflake' && active.rule.ingredient==='sun') {
         active.rule={...active.rule,effect:'rainbow',result:'rainbow',name:'雨中彩虹'};
       }
     }
@@ -243,13 +258,10 @@ function hasStandingWater(){
 function seedRecipe(rule,wet=hasStandingWater()){
   return rule?.aquatic && wet && Math.random()<.6 ? {...rule,result:rule.aquatic} : rule;
 }
-// A lab symbol and a named piece can use the same Twemoji asset.
-const labByArt=new Map([...labSymbols].map(k=>[art[k].src,k]));
-const sharedKinds=new Map();
 const extraSleepRules=['cat','turtle','ox','cow','horse','zebra','alien','🐝','🦋'].map(actor=>({
   actor,ingredient:'moon',effect:'sleep',duration:760,name:artwork[actor][0]+'入睡'
 }));
-const sleepers=new Map([findRecipe('chick','moon'),...extraSleepRules].map(rule=>[art[rule.actor].src,rule]));
+const sleepers=new Map([findRecipe('chick','moon'),...extraSleepRules].map(rule=>[reactionKind(rule.actor),rule]));
 const yellowFaces=modules['reactions/ReactionRules'].yellowFaces;
 const bouquetGifts=new Map();
 const chiliMeals=new Map();
@@ -263,21 +275,23 @@ for(const actor of [...yellowFaces,...labFaces]){
     duration:830,name:'收到花束变成爱心眼'});
 }
 function sceneRecipe(a,b) {
-  const hot=(a==='overheated'||a==='🥵')?a:(b==='overheated'||b==='🥵')?b:null;
-  if(hot){
-    const item=hot===a?b:a;
-    if(isWaterDrop(item)||item==='milk'){
-      const rule=findRecipe('overheated',item==='💧'?'water':item);
-      return {...rule,actor:hot,ingredient:item,result:hot==='🥵'?'😌':'calm'};
-    }
+  const left=reactionKind(a), right=reactionKind(b);
+  const rule=matchRecipe(left,right);
+  // The engine selects the surviving body by its actual kind. Keep the
+  // recipe's ingredient key for animation, thawing and other effect checks.
+  if(!rule || rule.actor===a || rule.actor===b)return rule;
+  return {...rule,actor:reactionKind(rule.actor)===left?a:b};
+}
+function matchRecipe(a,b) {
+  if(a==='overheated'||b==='overheated'){
+    const item=a==='overheated'?b:a;
+    if(item==='water'||item==='milk')return findRecipe('overheated',item);
   }
   if(a==='chili'||b==='chili')return chiliMeals.get(a==='chili'?b:a);
   if(a==='💐'||b==='💐')return bouquetGifts.get(a==='💐'?b:a);
-  const moon=art[a]?.src===art.moon.src?a:art[b]?.src===art.moon.src?b:null;
-  if(moon){
-    const actor=moon===a?b:a;
-    const sleep=sleepers.get(art[actor]?.src);
-    if(sleep)return {...sleep,actor,ingredient:moon};
+  if(a==='moon'||b==='moon'){
+    const sleep=sleepers.get(a==='moon'?b:a);
+    if(sleep)return sleep;
   }
   if(hasTheme('ghost')){
     const rule=ghostRules.find(r=>(r.actor===a && r.ingredient===b) ||
@@ -285,15 +299,15 @@ function sceneRecipe(a,b) {
     if(rule)return rule;
   }
   if(inLab()){
-    const x=labByArt.get(art[a]?.src), y=labByArt.get(art[b]?.src);
+    const x=labSymbol(a), y=labSymbol(b);
     const rule=x && y && labRecipe(x,y);
-    if(rule && (x===a && y===b || rule.actor==='🌷' || !findRecipe(a,b))){
-      if(x===a && y===b)return rule;
-      return {...rule,actor:rule.actor===x?a:b,ingredient:rule.actor===x?b:a};
-    }
-    if(!activeThemes.size)return;
-    const first=sharedKinds.get(art[a]?.src)||a, second=sharedKinds.get(art[b]?.src)||b;
-    if(first!==a || second!==b){
+    // Use the selected module's animations for faces and flowers regardless
+    // of which tray made them. Lab-only sessions keep their own recipe set.
+    if(!activeThemes.size || rule?.face || rule?.actor==='🌷')return rule;
+    if(rule && !findRecipe(a,b))return rule;
+    // Tropical fish share only the fishing recipes, not the small fish's identity.
+    if(hasLab(3) && hasTheme('hydro') && (a==='🐠'||b==='🐠')){
+      const first=a==='🐠'?'fish':a, second=b==='🐠'?'fish':b;
       const mapped=hydroRecipe(first,second,false);
       if(mapped)return {...mapped,actor:mapped.actor===first?a:b,ingredient:mapped.actor===first?b:a};
     }
@@ -317,12 +331,6 @@ function feedFish(fish,food,rule) {
   world.remove(food);
 }
 function hydroRecipe(a,b,themeOnly=true) {
-  if(a==='money'||a==='dollar'||b==='money'||b==='dollar'){
-    const cash=a==='money'||a==='dollar'?a:b;
-    const face=a===cash?b:a;
-    const named=cashFaces.get(art[face]?.src);
-    if(named && named!==face)return {...findRecipe(named,cash),actor:face};
-  }
   if ((a==='rod' && b==='dollar') || (b==='rod' && a==='dollar')) return catchDollar;
   if ((a==='rod' && b==='money') || (b==='rod' && a==='money')) return catchBag;
   if (themeOnly && (a==='rain_cloud' || b==='rain_cloud' || a==='seedling' || b==='seedling')) return;
@@ -510,7 +518,7 @@ function swim(piece,now,surface) {
 const fishFlightDuration = 1850;
 function handleRodContact(rod,item,now){
   if(!hydro || hydro.ice?.solid || rod.bait || rod.catch || item.reaction || item.lift)return;
-  if(item.kind==='caterpillar' && !item.rod){
+  if(reactionKind(item.kind)==='caterpillar' && !item.rod){
     if(drag?.body===item.body)releaseDrag();
     rod.bait=item;
     item.rod=rod;
@@ -704,7 +712,7 @@ function updateMoney(now) {
   for (const piece of pieces.values()) {
     const {body,kind} = piece;
     if (body.isStatic || piece.reaction) continue;
-    if (kind==='greedy') chasers.push(piece);
+    if (reactionKind(kind)==='greedy') chasers.push(piece);
     if (kind!=='flyingMoney') continue;
     if(piece.castFlight){
       const flight=piece.castFlight;
@@ -791,10 +799,10 @@ function processCargo(cargo) {
   const products = [];
   for (const rule of modules['reactions/ReactionRules'].reactionRules) {
     while (remaining.length>1) {
-      const at=remaining.findIndex(p=>p.kind===rule.actor);
-      if(at<0 || !remaining.some((p,i)=>i!==at && p.kind===rule.ingredient))break;
+      const at=remaining.findIndex(p=>reactionKind(p.kind)===rule.actor);
+      if(at<0 || !remaining.some((p,i)=>i!==at && reactionKind(p.kind)===rule.ingredient))break;
       const [actor]=remaining.splice(at,1);
-      remaining.splice(remaining.findIndex(p=>p.kind===rule.ingredient),1);
+      remaining.splice(remaining.findIndex(p=>reactionKind(p.kind)===rule.ingredient),1);
       const restoreSnow=actor.snowFace && rule.ingredient==='fire';
       const kind = restoreSnow ? actor.snowFace : rule.effect==='thaw' ? actor.beforeFreeze || rule.result :
         rule.effect==='unwrap' ? modules['emoji/catalog'].randomKind() :
@@ -806,16 +814,16 @@ function processCargo(cargo) {
       if (kind==='popcorn') products.push({kind,rule});
     }
   }
-  for (const fish of remaining.filter(p=>p.kind==='fish')) {
+  for (const fish of remaining.filter(p=>reactionKind(p.kind)==='fish')) {
     const meals = fish.meals || 0;
-    const kelp = remaining.findIndex(p=>p.kind==='kelp');
+    const kelp = remaining.findIndex(p=>reactionKind(p.kind)==='kelp');
     if (meals>=2 || kelp<0) continue;
     remaining.splice(kelp,1);
     remaining.splice(remaining.indexOf(fish),1);
     products.push({kind:'fish',rule:fishMeal,meals:meals+1});
   }
   for (const {kind,meals,beforeFreeze,snowFace,butterflyBorn,pollination,appleFed} of remaining) {
-    const options = soloResults[kind] || [kind];
+    const options = soloResults[reactionKind(kind)] || [kind];
     const result = options[Math.floor(Math.random()*options.length)];
     products.push({kind:result,meals,beforeFreeze,snowFace,butterflyBorn,pollination,appleFed,rule:{actor:'ufo',ingredient:kind}});
   }
@@ -985,9 +993,9 @@ const refreshSlots = Array.from({length:Math.max(slots.length,regularSlots.lengt
       return;
     }
     const targets = [...pieces.values()].filter(p=>{
-      if (p.kind==='jar') return !p.contents.length && weatherTypes[jarWeatherKind(kind)];
-      if(kind==='caterpillar' && p.kind==='rod')return !p.bait && !p.catch;
-      if(kind==='rod' && p.kind==='caterpillar')return !p.rod && !p.reaction;
+      if (p.kind==='jar') return !p.contents.length && weatherTypes[reactionKind(kind)];
+      if(reactionKind(kind)==='caterpillar' && p.kind==='rod')return !p.bait && !p.catch;
+      if(kind==='rod' && reactionKind(p.kind)==='caterpillar')return !p.rod && !p.reaction;
       const rule=sceneRecipe(kind,p.kind);
       if(p.vortex)return false;
       if(p.sleepRemaining && rule?.effect==='sleep')return false;
@@ -1112,7 +1120,7 @@ function releaseDrag(event) {
     status.textContent = '已丢弃表情';
   } else if (tapped && (piece?.kind==='hatchingChick'||piece?.kind==='🐣')) {
     if (!piece.reaction) piece.reaction={rule:emergeRule,elapsed:0};
-  } else if (tapped && inLab() && (labSymbols.has(piece?.kind) || hasLab(1) && piece?.kind==='tulip')) {
+  } else if (tapped && inLab() && labSymbol(piece?.kind)) {
     tapLabPiece(piece);
   } else if (tapped && piece?.contents) {
     emptyJar(piece);
@@ -2127,15 +2135,15 @@ function frame(now){
       if(p.kind==='🕳')continue;
       if (p.kind==='rider') { departOnHorse(p); continue; }
       const rain=reactions.weather?.scene;
-      const seed=p.kind==='🌱'||p.kind==='seedling';
-      const bud=p.kind==='tulip'||p.kind==='🌷';
+      const seed=reactionKind(p.kind)==='seedling';
+      const bud=reactionKind(p.kind)==='tulip';
       if ((seed || (bud&&!p.reactionCounts?.elongate)) && !p.reaction && !p.cooldown &&
           !(drag?.body===p.body && !preview.hidden)) {
         const {x,y}=p.body.position;
         const raining=rain?.kind==='rain_cloud';
         const hit=raining && !rain.hits.has(p.body.id) && rain.age>250+p.body.id%11*85;
         if (hit || (seed && !hydro?.ice?.solid && hasStandingWater() && y+p.radius>=waterline(reactions.water.mainPool,x,physics.timing.timestamp))) {
-          const rule=labSymbols.has(p.kind) ? labRecipe(p.kind,hit && hasLab(1)?'🌧':'💧') : findRecipe(p.kind,hit?'rain_cloud':'water');
+          const rule=sceneRecipe(p.kind,hit?'rain_cloud':'water');
           if (rule) {
             if(raining) rain.hits.add(p.body.id);
             const wet=raining ? rain.germinationWater?.get(p.body.id) : undefined;
@@ -2234,7 +2242,7 @@ function frame(now){
         supportOnIce(p,hydro.ice);
       } else if (hydro) {
         const now = physics.timing.timestamp;
-        const floats = inLab() && labSymbols.has(p.kind) ? labFloats(p.kind) : p.kind!=='fish' && p.kind!=='kelp' && !p.rod;
+        const floats = !p.rod && (inLab() ? labFloats(p.kind) : p.kind!=='fish' && p.kind!=='kelp');
         const surface = waterline(reactions.water.mainPool,p.body.position.x,now);
         if ((isSmallFish(p.kind)||p.kind==='🐡') && !held && !p.reaction && !p.sleepRemaining) swim(p,now,surface);
         if (p.kind==='bucket') {
@@ -2283,7 +2291,6 @@ const station = document.querySelector('.station');
 const choices = document.querySelector('.choices');
 const choose = document.querySelector('#choose');
 function selectTheme() {
-  sharedKinds.clear();
   activeThemes.clear();
   activeLabs.clear();
   draft.clear();
@@ -2348,8 +2355,6 @@ function startSelected(){
   }
   if(inLab()||hasTheme('hydro')||hasTheme('weather'))startWater();
   if(hasTheme('space'))antenna={dish:null,flight:null};
-  for(const [key,kind] of items)if(!labSymbols.has(kind)) sharedKinds.set(key,kind);
-  if(hasLab(3) && hasTheme('hydro'))sharedKinds.set(art['🐠'].src,'fish');
   const all=[...items.values()];
   if(picked.length===1 && picked[0].lab!==undefined){
     trayPages=labGroups[picked[0].lab].trays.map(page=>[...page]);

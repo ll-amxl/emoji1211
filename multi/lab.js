@@ -90,12 +90,12 @@ const bouquetRadius=29;
 const bouquetFlowers=new Set([...bouquetRule.choices,'tulip']);
 const bouquetGroups=[1,2,emotionGroup];
 const appleTint='hue-rotate(56deg) saturate(1.2)';
-const isFlutterKind=kind=>kind==='🦋'||kind==='🎀';
+const isFlutterKind=kind=>reactionKind(kind)==='butterfly'||kind==='🎀';
 labRules.push({actor:'🐛',ingredient:'🍎',result:'🐛',effect:'nibbleApple',group:2,
   duration:1280,name:'虫子啃完苹果后微微泛红'});
 labRules.push({actor:'🍃',ingredient:'🌷',result:'🌸',effect:'blossomRain',group:1,name:'绿叶和花化作樱花雨'});
 function isSmallFish(kind){
-  return kind==='fish'||kind==='🐟'||kind==='🐠';
+  return reactionKind(kind)==='fish'||kind==='🐠';
 }
 labRules.push(
   {actor:'🐡',ingredient:'🫧',result:'🐡',group:3,effect:'puffUp',name:'河豚吸入气泡，鼓起后恢复'},
@@ -204,7 +204,7 @@ function tapLabPiece(p){
   if(p.kind==='🎈'){
     labPush(p,3);
     world.remove(p);
-  } else if(p.kind==='🌷'){
+  } else if(reactionKind(p.kind)==='tulip'){
     p.closed=!p.closed;
     p.popElapsed=0;
     if(!p.closed) labPush(p,2);
@@ -273,7 +273,8 @@ function labContact(a,b,recipe,newContact){
     }
     return true;
   }
-  if(!labSymbols.has(a.kind) && !labSymbols.has(b.kind))return false;
+  // Feeding several worms is queued by the chick's own reaction engine.
+  if(recipe?.effect==='grow' || (!labSymbol(a.kind) && !labSymbol(b.kind)))return false;
   if(a.reaction||b.reaction||a.meal||b.meal) return true;
   if(recipe?.effect==='puffUp'){
     const p=a.kind==='🐡'?a:b, bubble=p===a?b:a;
@@ -337,7 +338,8 @@ function labContact(a,b,recipe,newContact){
   if(hasLab(0) && spaceContact(a,b))return true;
   if(recipe) return false;
   // A completed face must not attach to another balloon.
-  if(faceTerminals.has(a.kind+b.kind)||faceTerminals.has(b.kind+a.kind))return true;
+  const first=labSymbol(a.kind),second=labSymbol(b.kind);
+  if(first && second && (faceTerminals.has(first+second)||faceTerminals.has(second+first)))return true;
   const now=physics.timing.timestamp;
   for(const [p,q] of [[a,b],[b,a]]){
     if(p.kind==='🌵' && q.kind==='🎈'){tapLabPiece(q);return true}
@@ -578,7 +580,7 @@ function resizeEmotion(p,active,dt){
     }
     return;
   }
-  const target=emotionSizes[rule.result]||22;
+  const target=emotionSizes[labSymbol(rule.result)]||22;
   if(p.radius===target)return;
   active.initialRadius??=p.radius;
   const t=(active.elapsed+dt)/rule.duration;
@@ -782,7 +784,7 @@ function crawlToLeaf(p,list,now){
 }
 const butterflyLifetime=60000;
 function butterflyVisit(p,list,now){
-  if(p.kind!=='🦋'||!hasLab(2)||p.pollination==='done'||now-p.born>=butterflyLifetime-2300||
+  if(reactionKind(p.kind)!=='butterfly'||!hasLab(2)||p.pollination==='done'||now-p.born>=butterflyLifetime-2300||
     p.reaction||p.sleepRemaining||p.vortex||p.lift||hydro.ice?.trapped.has(p.body.id)||
     (drag?.body===p.body&&!preview.hidden))return;
   const carrying=p.pollination==='carrying';
@@ -862,7 +864,7 @@ function stepLab(now){
     if(hydro.cleanups)hydro.cleanups=hydro.cleanups.filter(item=>now-item.start<1300);
   }
   if(hasLab(1)) gardenGestures(now);
-  const near=(p,types,limit)=>list.find(q=>q!==p&&types.includes(q.kind)&&pieces.has(q.body.id)&&
+  const near=(p,types,limit)=>list.find(q=>q!==p&&types.includes(labSymbol(q.kind))&&pieces.has(q.body.id)&&
     Matter.Vector.magnitude(Matter.Vector.sub(q.body.position,p.body.position))<limit);
   for(const p of list){
     const {body,kind:k,radius:r}=p;
@@ -937,7 +939,7 @@ function stepLab(now){
       move(body.velocity.x*.96,Math.max(-4,Math.min(4,(target-y)*.06))-.28);
       Body.setAngularVelocity(body,body.angularVelocity*.94);
     }
-    if(k==='🥰' && age>1300 && !p.emotionBurst){
+    if(reactionKind(k)==='loved' && age>1300 && !p.emotionBurst){
       p.emotionBurst=true;p.popElapsed=0;
       for(let i=-2;i<=2 && pieces.size<55;i++)Body.setVelocity(world.spawn(x,y,'❤').body,{x:i*4,y:-9+Math.abs(i)});
     }
@@ -957,7 +959,7 @@ function stepLab(now){
         Body.setAngularVelocity(body,0);
       }
     }
-    if(hasLab(2)&&(k==='🐛'||k==='caterpillar'))crawlToLeaf(p,list,now);
+    if(hasLab(2)&&reactionKind(k)==='caterpillar')crawlToLeaf(p,list,now);
     if(k==='🐝'){
       const target=near(p,'🌷🌻',width);
       if(target){
@@ -970,7 +972,7 @@ function stepLab(now){
 }
 const labSinkers=new Set([...'🐚🪸💩🪨🌳🌲🌴🌵🪾🪴🌿🍄💧']);
 function labFloats(kind){
-  return !isSmallFish(kind) && kind!=='🐡' && kind!=='🦈' && kind!=='🫧' && !labSinkers.has(kind);
+  return !isSmallFish(kind) && kind!=='🐡' && kind!=='🦈' && kind!=='🫧' && !labSinkers.has(labSymbol(kind)??kind);
 }
 function drawSeaEffects(now,sy){
   for(const c of hydro.cleanups??[]){
@@ -1141,7 +1143,7 @@ function labWaterMotion(p,now,pool){
   const {x,y}=body.position;
   const surface=waterline(pool,x,now);
   const depth=height-surface;
-  if(k==='😭' && !(p.tear>now)){
+  if(reactionKind(k)==='crying' && !(p.tear>now)){
     p.tear=now+1050;
     for(const side of [-1,1]) {
       const x0=x+side*r*.48;
