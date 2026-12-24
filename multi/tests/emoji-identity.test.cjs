@@ -381,7 +381,6 @@ test('当前图鉴呈现解冻还原、天气瓶和钓鱼交互，单选小鸡�
   assert.ok(weather.includes('|fire|frozen|→'));
   assert.ok(!weather.includes('|fire|frozen|→|slightSmile'));
   assert.ok(weather.includes('|jar_rain_cloud|tap|→|rain_cloud'));
-  assert.ok(weather.includes('|jar_rain_cloud|snowflake|sun|→|rainbow'));
   game.open('hydro',3);
   const water=game.guide();
   game.closeGuide();
@@ -391,6 +390,40 @@ test('当前图鉴呈现解冻还原、天气瓶和钓鱼交互，单选小鸡�
   game.open('regular');
   assert.ok(!game.guide().some(key=>/bucket|rod|jar_/.test(key)));
   game.closeGuide();
+});
+
+test('彩虹只用雨云和太阳，植物单选、混搭和天气瓶都能按图鉴合成', () => {
+  for(const groups of [[1],[1,0],['weather'],['weather',1]]){
+    game.open(...groups);
+    const guide=game.guide();
+    game.closeGuide();
+    assert.deepEqual(Array.from(guide).filter(k=>k.includes('rainbow')),['|rain_cloud|sun|→|rainbow']);
+    const cloud=game.spawn(190,140,groups.includes(1)?'🌧':'rain_cloud');
+    game.touch(cloud,groups.includes(1)?'☀':'sun',true);
+    assert.equal(cloud.kind,'rainbow');
+  }
+  const index=vm.runInContext('Array.from(buildEmojiIndex().get(art.rainbow.src).entries,formulaKey)',context);
+  assert.deepEqual(Array.from(index),['|rain_cloud|sun|→|rainbow']);
+});
+
+test('天气瓶降雨不改写雪花融水，飞碟和场内使用同一条彩虹规则', () => {
+  game.open('weather','space');
+  const jar=game.spawn(810,140,'jar');
+  jar.contents=['rain_cloud'];
+  game.emptyJar(jar);
+  game.tick(2);
+  const flake=game.spawn(240,150,'snowflake');
+  game.touch(flake,'sun');
+  assert.equal(flake.kind,'water');
+  const cloud=game.spawn(190,140,'rain_cloud');
+  game.touch(cloud,'sun');
+  assert.equal(cloud.kind,'rainbow');
+  game.remove(cloud);
+  game.spawn(120,175,'snowflake');
+  game.spawn(790,175,'sun');
+  game.callShip(0);
+  game.tick(240);
+  assert.deepEqual(Array.from(game.flight().products,p=>p.kind),['water']);
 });
 
 test('所有可选模组组合中，同一素材的别名能查到相同配方，且主体对应实际物体', () => {

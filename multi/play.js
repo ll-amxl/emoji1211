@@ -269,9 +269,6 @@ function collide({pairs,name}) {
     if (pieces.size < before && reactions.weather?.scene?.kind==='rain_cloud') {
       const active=a.reaction || b.reaction;
       if (active?.rule.aquatic) reactions.weather.scene.hits.add((a.reaction?a:b).body.id);
-      if (reactionKind(active?.rule.actor)==='snowflake' && active.rule.ingredient==='sun') {
-        active.rule={...active.rule,effect:'rainbow',result:'rainbow',name:'雨中彩虹'};
-      }
     }
     if (pieces.size < before) status.textContent = (a.reaction || b.reaction).rule.name;
   }
@@ -337,17 +334,15 @@ function matchRecipe(a,b) {
     if(rule)return rule;
   }
   if(inLab()){
-    // The same animal can be dropped in ecology or made from a shell in the ocean.
-    if(a==='snail'||b==='snail'||a==='turtle'||b==='turtle'){
-      const motion=findRecipe(a,b);
-      if(motion?.effect==='dash'||motion?.effect==='thrust')return motion;
-    }
+    // Plant rain clouds and ecology animals use the same recipes as their named counterparts.
+    const shared=findRecipe(a,b);
+    if(shared?.effect==='rainbow'||shared?.effect==='dash'||shared?.effect==='thrust')return shared;
     const x=labSymbol(a), y=labSymbol(b);
     const rule=x && y && labRecipe(x,y);
     // Use the selected module's animations for faces and flowers regardless
     // of which tray made them. Lab-only sessions keep their own recipe set.
     if(!activeThemes.size || rule?.face || rule?.actor==='🌷')return rule;
-    if(rule && !findRecipe(a,b))return rule;
+    if(rule && !shared)return rule;
     // Tropical fish share only the fishing recipes, not the small fish's identity.
     if(hasLab(3) && hasTheme('hydro') && (a==='🐠'||b==='🐠')){
       const first=a==='🐠'?'fish':a, second=b==='🐠'?'fish':b;
@@ -2966,6 +2961,7 @@ labGroups.forEach((group,i)=>{
   const inputs=[...group.trays.join('')];
   const results=i===emotionGroup ? emotionOutputs(inputs.map(k=>art[k].src)) :
     labRules.filter(r=>r.group===i).flatMap(r=>r.aquatic?[r.result,r.aquatic]:[r.result||r.actor]);
+  if (i===1) results.push('rainbow');
   if (i===2) results.push('🍎','🍃','🎀','thrust','zzz');
   if (bouquetGroups.includes(i))results.push('💐');
   if (i===1||i===emotionGroup)results.push('😍');
@@ -3049,7 +3045,6 @@ addActionFormula(['bucket','water'],['bucket'],'水桶盛水');
 addActionFormula(['bucket'],['water'],'倾倒水桶');
 for(const fish of ['fish','🐠'])addActionFormula(['rod',fish],[fish,'wing'],'在水中钓鱼，有机会长出翅膀飞走');
 addActionFormula(['🥰'],['❤'],'爱心散开',inLab);
-addActionFormula(['jar_rain_cloud','snowflake','sun'],['rainbow'],'降雨期间，雪花遇到太阳形成彩虹');
 function buildEmojiIndex(){
   const index=new Map(),seen=new Set();
   // Both named pieces and lab symbols use the same artwork files.

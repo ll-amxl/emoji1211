@@ -94,8 +94,6 @@ function cargoProducts({actor,item,rule,inputs}) {
   if(effect==='melt')return [{kind:'water',rule}];
   if(effect==='nibbleApple')return [{...actor,rule,appleFed:true}];
   if(rule.result==='🦋' && item.appleFed)rule={...rule,result:'🎀'};
-  if(reactions.weather?.scene?.kind==='rain_cloud' && reactionKind(actor.kind)==='snowflake' &&
-    reactionKind(item.kind)==='sun')rule={...rule,effect:'rainbow',result:'rainbow'};
 
   // Run the same one-step state transition as a ground collision, on a body
   // that is never added to the scene. No duplicate growth or thaw rules.
