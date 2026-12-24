@@ -2,11 +2,11 @@
 // Emoji Lab's active recipes, grouped by tray. Each token is a pair and its result.
 const labPages = [
   '⭐🔥☄ 👽🚀🛸 👽🌏🪐 🌏🔥☀ 🌏⭐🌙 🚀🪐🛰 🔥🚀💥 ☀☀🕳 🐄⭐🌌',
-  '🌱💧🌷 🌱🌧🌷 🌷☀🌻 🌷❤🌹 🌷💧🪷 🌳🌷🌸 🌷❄🥀 🌱☀🌳 🌱🌱🌳 🌳🔥🪵 🥀💧🌷',
-  '🌱💧🌷 🌱☀🌳 🐛🍃🦋 🐝🌷🍯 🥚☀🐣 🌷☀🌻 🌻🐝🍯 🐣🐛🐥 🥚🔥🍳 🍎🔥🥧',
-  '🐚🐛🐌 🌿🐚🪸',
+  '🌱💧🌷 🌱🌧🌷 🌷☀🌻 🌷❤🌹 🌷❄🥀 🥀☀🌷',
+  '🌱💧🌷 🌱☀🌳 🍃🐛🦋 🐝🌷🍯 🌷☀🌻 🌻🐝🍯',
+  '🐚🐛🐌 🌿🐚🪸 🐟🫧🐡 🐟🐚🐠',
   '', '', // Face recipes are generated below for each theme.
-  '🍞🍞🥖 🍞🧈🥐 🍞🍳🥪 🍞🥩🍔 🍞🧀🍕 🍞🍎🥧 🍞🍫🍩 🍞🔥💥'
+  '🍞🍞🥖 🍞🧈🥐 🍞🍳🥪 🍞🥩🍔 🍞🧀🍕 🍞🍎🥧 🍞🍫🍩'
 ];
 const labRules=labPages.flatMap((list,page)=>list.split(' ').filter(Boolean).map(token=>{
   const [actor,ingredient,...product]=[...token];
@@ -17,15 +17,16 @@ const angerStages=[...'😌😤😡'];
 const oceanTrash=new Set(['💩']);
 const labGroups=[
   {name:'太空',icon:'🪐',trays:['⭐👽🚀🌏🔥☀🐄🌙💧🛰'],pages:[0]},
-  {name:'植物',icon:'🌷',starter:'🌷',trays:['🌱🌷🌳💧🌧☀❄❤🔥🐟'],pages:[1]},
-  {name:'生态',icon:'🐝',trays:['🌱💧☀🐝🐛🍃🥚🍎🔥'],pages:[2]},
-  {name:'深海',icon:'🐟',trays:['💧🐟🐠🦈🐳🐛🌿🐚🫧'+[...oceanTrash].join('')],pages:[3]},
+  {name:'植物',icon:'🌷',starter:'🌷',trays:['🌱🌷🍃💧🌧☀❄❤🙂'],pages:[1]},
+  {name:'生态',icon:'🐝',trays:['🌱💧☀🐝🐛🍃🍎'],pages:[2]},
+  {name:'深海',icon:'🐟',trays:['💧🐟🦈🐳🐛🌿🐚🫧'+[...oceanTrash].join('')],pages:[3]},
   {name:'情绪',icon:'😤',starter:'😌',trays:[angerStages.join('')+'💢🍄🌹🎈'],pages:[4,5]},
-  {name:'面包',icon:'🍞',trays:['🍞🧈🍳🥩🧀🍎🍫🔥'],pages:[6]}
+  {name:'面包',icon:'🍞',trays:['🍞🧈🍳🥩🧀🍎🍫🙁'],pages:[6]}
 ];
 const emotionGroup=labGroups.findIndex(group=>group.pages.includes(5));
+const breadGroup=labGroups.findIndex(group=>group.pages.includes(6));
 const labFaces=new Set();
-function addFaceRecipes(page,initial,items){
+function addFaceRecipes(page,initial,items,effect='fusion',duration=300){
   const faces=new Set([...initial]);
   // Include every reachable intermediate, even if it has no tray button.
   for(const actor of faces){
@@ -33,12 +34,16 @@ function addFaceRecipes(page,initial,items){
     for(const ingredient of items){
       const result=modules['reactions/ReactionRules'].faceStep(actor,ingredient);
       if(!result)continue;
+      // The shared cooling recipe works even without the emotion tray.
+      if(actor==='🥵' && ingredient==='💧')continue;
       faces.add(result);
-      labRules.push({actor,ingredient,result,page,effect:'fusion',duration:300,name:actor+'遇到'+ingredient});
+      labRules.push({actor,ingredient,result,page,effect,duration,name:actor+(effect==='eat'?'吃掉':'遇到')+ingredient});
     }
   }
 }
 addFaceRecipes(4,['🙂','😢',...angerStages],'❤💧🔥🍄❄☀🌙🍯🌹🎈🧊');
+const bakedFoods=labRules.filter(r=>r.actor==='🍞').map(r=>r.result);
+addFaceRecipes(6,[...labFaces,...modules['reactions/ReactionRules'].yellowFaceGlyphs],bakedFoods,'eat',840);
 const emotionSizes={'😌':22,'😤':29,'😡':37,'😍':30,'🥰':36,'😭':34};
 for(let i=0;i<angerStages.length-1;i++){
   labRules.push({actor:angerStages[i],ingredient:'💢',result:angerStages[i+1],
@@ -46,9 +51,14 @@ for(let i=0;i<angerStages.length-1;i++){
 }
 labRules.push({actor:'😡',ingredient:'💢',result:'💥',page:5,
   effect:'angerBurst',duration:1140,name:'怒气爆发'});
+labRules.push({actor:'🥵',ingredient:'💢',result:'💥',page:5,
+  effect:'angerBurst',duration:880,name:'热脸小范围爆炸'});
 // A wave can ignite a face, but a loose 💥 sprite is not a catalyst.
 const angerRelayRule={actor:'😡',ingredient:'💥',result:'💥',group:emotionGroup,
   effect:'angerBurst',duration:520,name:'红脸被怒气冲击波引爆'};
+const heatRelayRule={...angerRelayRule,actor:'🥵',name:'热脸被冲击波引爆，范围较小'};
+const redFaceRelays=new Map([['😡',angerRelayRule],['angry',angerRelayRule],
+  ['🥵',heatRelayRule],['overheated',heatRelayRule]]);
 for(const rule of labRules){
   rule.group=labGroups.findIndex(group=>group.pages.includes(rule.page));
 }
@@ -58,12 +68,37 @@ function registerFishMeal(groups,food,symbol,name){
   for(const group of groups)labRules.push({...rule,actor:'🐟',ingredient:symbol,result:'🐟',group});
   return rule;
 }
-const fishMeal=registerFishMeal([1,3],'kelp','🌿','鱼吃水草长大');
+const fishMeal=registerFishMeal([3],'kelp','🌿','鱼吃水草长大');
 const wormMeal=registerFishMeal([3],'caterpillar','🐛','鱼吃虫子长大');
+// Both trays use the existing tulip's single growth step.
+for(const [item,symbol,groups] of [['water','💧',[1,2]],['rain_cloud','🌧',[1]]]){
+  const rule=modules['reactions/ReactionRules'].findRecipe('tulip',item);
+  rule.sharedLab=groups;
+  for(const group of groups)labRules.push({...rule,actor:'🌷',ingredient:symbol,group});
+}
+const treeTapRule={actor:'🌳',ingredient:'tap',result:'🍎',alternate:'🍃',effect:'pickTree',group:2,
+  name:'轻点树木掉落一颗苹果或一片绿叶，概率各为50%'};
+// Visits leave both participants intact, so they bypass the two-piece fusion engine.
+const pollenRules=['🌷','🌻'].map(ingredient=>({actor:'🦋',ingredient,result:'🦋',group:2,
+  effect:'collectPollen',name:'蝴蝶在花上短暂停留，带走花粉'}));
+const pollinateRule={actor:'🦋',ingredient:'🌳',result:'🍎',group:2,
+  effect:'pollinate',name:'带花粉的蝴蝶给树授粉，每只蝴蝶只能催生一颗苹果'};
+// A trio is matched spatially, never registered as a two-piece contact.
+const bouquetRule={choices:['🌷','🌹','🌻'],result:'💐',effect:'fusion',group:1,
+  duration:880,name:'郁金香、玫瑰、向日葵中任选三朵扎成花束，可以重复'};
+const bouquetRadius=29;
+const bouquetFlowers=new Set([...bouquetRule.choices,'tulip']);
+const bouquetGroups=[1,2,emotionGroup];
+const appleTint='hue-rotate(56deg) saturate(1.2)';
+const isFlutterKind=kind=>kind==='🦋'||kind==='🎀';
+labRules.push({actor:'🐛',ingredient:'🍎',result:'🐛',effect:'nibbleApple',group:2,
+  duration:1280,name:'虫子啃完苹果后微微泛红'});
+labRules.push({actor:'🍃',ingredient:'🌷',result:'🌸',effect:'blossomRain',group:1,name:'绿叶和花化作樱花雨'});
 function isSmallFish(kind){
   return kind==='fish'||kind==='🐟'||kind==='🐠';
 }
 labRules.push(
+  {actor:'🐡',ingredient:'🫧',result:'🐡',group:3,effect:'puffUp',name:'河豚吸入气泡，鼓起后恢复'},
   {actor:'💩',ingredient:'🫧',result:'🫧',group:3,effect:'bubbleLift',name:'气泡包住垃圾，上浮后消散'}
 );
 for(const [ingredient,name] of [['🐛','虫子'],['🌿','水草']]){
@@ -75,7 +110,7 @@ for(const ingredient of ['🐟','🐠']){
 for(const rule of labRules){
   if(rule.actor==='🌱' && ['💧','🌧'].includes(rule.ingredient))rule.aquatic='🌿';
 }
-const labSymbols=new Set(['◀','▶',...labGroups.flatMap(g=>[g.icon,...g.trays.join('')]),
+const labSymbols=new Set(['◀','▶','🎀',bouquetRule.result,...labGroups.flatMap(g=>[g.icon,...g.trays.join('')]),
   ...labRules.flatMap(r=>[r.actor,r.ingredient,r.result||r.actor])]);
 
 
@@ -100,7 +135,11 @@ const labPairs=new Map();
 const faceTerminals=new Set();
 for(const rule of labRules){
   rule.face=labFaces.has(rule.actor);
-  if(rule.actor==='🍞')rule.duration=rule.result==='💥'?520:710;
+  if(rule.result==='🦋'){
+    rule.duration=1540;
+    rule.name='虫子藏到叶片后，叶片抖两下飞出蝴蝶，最多停留一分钟';
+  }
+  if(rule.actor==='🍞')rule.duration=710;
   if(rule.face && rule.result && rule.ingredient!=='💢' && !modules['reactions/ReactionRules'].faceStep(rule.result,rule.ingredient)){
     faceTerminals.add(rule.result+rule.ingredient);
   }
@@ -122,7 +161,8 @@ function labRecipe(a,b){
 }
 function labResize(p,r){
   const ratio=r/p.radius;
-  Body.scale(p.body,ratio,ratio);
+  if(p.body.isStatic)modules['physics/resizeBody'].resizeBody(p.body,ratio,ratio);
+  else Body.scale(p.body,ratio,ratio);
   p.radius=r;
   const {x,y}=p.body.position;
   Body.setPosition(p.body,{x:Math.max(r,Math.min(width-r,x)),y:Math.max(r,Math.min(height-r,y))});
@@ -140,8 +180,26 @@ function pushFrom(x,y,power,source){
     if(force) Body.setVelocity(q.body,{x:dx/d*force,y:dy/d*force-force*.48});
   }
 }
+function dropFromTree(tree,kind,rule){
+  // A full chamber must not evict the tree to make room for its own fruit.
+  if(pieces.size>=55)return false;
+  const {x,y}=tree.body.position;
+  const side=x<100?1:x>width-100?-1:Math.random()<.5?-1:1;
+  const lift=Math.min(tree.radius+12,Math.max(0,y-23));
+  const offset=Math.sqrt((tree.radius+24)**2-lift**2);
+  const drop=world.spawn(x+side*offset,y-lift,kind);
+  Body.setVelocity(drop.body,{x:side*2.4,y:lift>35?-3.6:0});
+  drop.popElapsed=0;
+  tree.shakeAt=physics.timing.timestamp;
+  announceReaction(rule,kind);
+  return true;
+}
 function tapLabPiece(p){
   if(!p||p.reaction) return;
+  if(p.kind==='🌳'){
+    dropFromTree(p,Math.random()<.5?treeTapRule.result:treeTapRule.alternate,treeTapRule);
+    return;
+  }
   if(hasLab(1) && tapGarden(p)) return;
   if(p.kind==='🎈'){
     labPush(p,3);
@@ -152,18 +210,116 @@ function tapLabPiece(p){
     if(!p.closed) labPush(p,2);
   }
 }
-function labContact(a,b,recipe){
-  // The fuse can be interrupted by a heart supplied by another active module.
+function inflatePuffer(p,bubble){
+  const now=physics.timing.timestamp;
+  if(p.vortex||p.lift||hydro.ice?.trapped.has(p.body.id)||(p.body.isStatic&&p.body!==drag?.body))return false;
+  if(bubble ? p.bigPuffUntil>now : p.puffUntil>now)return false;
+  // A bubble can upgrade a defensive puff without resetting its visible size.
+  p.puff={start:now,base:p.puff?.base??p.radius,from:p.radius,big:bubble,
+    contacts:p.puff?.contacts??new Set()};
+  p.puffUntil=now+2000;
+  if(bubble)p.bigPuffUntil=now+2700;
+  return true;
+}
+function touchPuffer(p,other){
+  inflatePuffer(p,false);
+  if(p.puff && physics.timing.timestamp-p.puff.start<860)p.puff.contacts.add(other);
+}
+function bounceFromPuffer(p,other,now,pool){
+  const {body,radius}=other;
+  if(!pieces.has(body.id)||body.isStatic||other.reaction||other.vortex||other.lift||
+     other.rod||other.hookedUntil>now||other.reboundUntil>now)return;
+  const {x,y}=body.position;
+  const dx=x-p.body.position.x,dy=y-p.body.position.y;
+  const d=Math.hypot(dx,dy)||1;
+  if(d>p.radius+radius+40)return;
+  // A direct hit gets a stronger kick than the ripple. Water damps it quickly.
+  const wet=pool.volume>0 && y>=pool.surface(x);
+  const power=(p.puff.big?12:9)*(wet?1.65:1);
+  const outward=dy/d;
+  // At the floor the growing body shifts upward, so a radial push alone pins the target down.
+  const vertical=y>height-radius-14 ? Math.min(-.78,outward) : outward-.85*(1-Math.abs(outward));
+  Body.setVelocity(body,{x:dx/d*power,y:Math.max(-21,vertical*power)});
+  other.reboundUntil=now+230;
+}
+function stepPuffer(p,now,pool){
+  const puff=p.puff;
+  const age=now-puff.start;
+  const peak=puff.base*(puff.big?3.28:2.18);
+  const grow=foodEase(age,0,170), release=foodEase(age,860,1360);
+  const bounce=reducedMotion.matches?0:.075*Math.sin(Math.PI*foodEase(age,100,320));
+  const radius=puff.from+(peak-puff.from)*grow-(peak-puff.base)*release+peak*bounce;
+  if(Math.abs(p.radius-radius)>.01 || age>=1360)labResize(p,age>=1360?puff.base:radius);
+  if(!puff.pushed && grow>.5){
+    puff.pushed=true;
+    const {x,y}=p.body.position;
+    pushFrom(x,y,puff.big?9:5,p);
+    if(pool.volume && y+peak>=pool.surface(x))hydro.impacts.push({x,time:now,strength:puff.big?11:6});
+  }
+  if(puff.pushed && puff.contacts.size){
+    for(const other of puff.contacts)bounceFromPuffer(p,other,now,pool);
+    puff.contacts.clear();
+  }
+  if(age>=1360)delete p.puff;
+}
+function labContact(a,b,recipe,newContact){
+  // A heart can disarm either face. A drink can also cool a hot face in time.
   if(a.reaction?.rule.effect==='angerBurst'||b.reaction?.rule.effect==='angerBurst'){
     const [face,item]=a.reaction?.rule.effect==='angerBurst'?[a,b]:[b,a];
-    if(art[item.kind]?.src===art.heart.src && !item.reaction && !item.cooldown && !item.vortex){
+    if((recipe?.relief || art[item.kind]?.src===art.heart.src) && !item.reaction && !item.cooldown && !item.vortex){
       face.reaction=undefined;
-      reactions.contact(face,item,world,{...labRecipe('😡','❤'),actor:face.kind,ingredient:item.kind});
+      face.cooldown=0;
+      reactions.contact(face,item,world,recipe?.relief?recipe:{...labRecipe('😡','❤'),actor:face.kind,ingredient:item.kind});
     }
     return true;
   }
   if(!labSymbols.has(a.kind) && !labSymbols.has(b.kind))return false;
   if(a.reaction||b.reaction||a.meal||b.meal) return true;
+  if(recipe?.effect==='puffUp'){
+    const p=a.kind==='🐡'?a:b, bubble=p===a?b:a;
+    if(hydro.ice?.solid||bubble.vortex||bubble.lift||(!preview.hidden&&[a,b].some(q=>q.body===drag?.body)))return true;
+    if(inflatePuffer(p,true)){
+      world.remove(bubble);
+      announceReaction(recipe,p.kind);
+    }
+    return true;
+  }
+  if(newContact&&!recipe){
+    if(a.kind==='🐡')touchPuffer(a,b);
+    if(b.kind==='🐡')touchPuffer(b,a);
+  }
+  if(recipe?.effect==='nibbleApple'||recipe?.result==='🦋'){
+    if([a,b].some(p=>p.rod||p.vortex||p.lift||hydro?.ice?.trapped.has(p.body.id)||
+      (p.body===drag?.body&&!preview.hidden)))return true;
+    if(recipe.effect==='nibbleApple'){
+      const worm=a.kind==='🍎'?b:a, apple=worm===a?b:a;
+      reactions.contact(worm,apple,world,{...recipe,result:worm.kind});
+      if(worm.reaction){
+        worm.crawlRight=worm.reaction.offset.x>0;
+        Body.setAngularVelocity(worm.body,0);
+      }
+      return true;
+    }
+    // Keep the leaf as the physical anchor, whichever piece was dragged.
+    const leaf=a.kind==='🍃'?a:b, worm=leaf===a?b:a;
+    const change=worm.appleFed?{...recipe,result:'🎀',name:'吃过苹果的虫子从叶片后飞出红色蝴蝶结'}:recipe;
+    reactions.contact(leaf,worm,world,change);
+    if(leaf.reaction){
+      leaf.reaction.wormAngle=worm.body.angle;
+      leaf.reaction.faceRight=worm.crawlRight??(worm.body.position.x<leaf.body.position.x);
+      Body.setAngularVelocity(leaf.body,0);
+    }
+    return true;
+  }
+  if(recipe?.effect==='blossomRain'){
+    if([a,b].some(p=>p.vortex||p.lift||hydro?.ice?.trapped.has(p.body.id)||
+      (p.body===drag?.body&&!preview.hidden)))return true;
+    startBlossomRain(a,b);
+    world.remove(a);
+    world.remove(b);
+    announceReaction(recipe,recipe.result);
+    return true;
+  }
   if(recipe?.effect==='bubbleLift'){
     if(hydro?.ice?.solid || [a,b].some(p=>p.vortex||p.lift||(p.body===drag?.body&&!preview.hidden)))return true;
     const target=a.kind==='🫧'?b:a;
@@ -221,7 +377,20 @@ function finishLabReaction(p,rule){
   p.altitude=undefined;
   p.closed=false;
   p.orbit=null;
-  p.nextFruit=now+3600;
+  // A watered flower already has the correct sprite and collision radius.
+  if(p.kind==='🌻'||p.kind==='🌹'){
+    delete p.popElapsed;
+    if(hasLab(1))p.pollen=now;
+    return;
+  }
+  if(rule===bouquetRule || rule.ingredient==='💐'){
+    delete p.popElapsed;
+    if(rule===bouquetRule)labResize(p,bouquetRadius);
+    Body.setAngle(p.body,0);
+    Body.setAngularVelocity(p.body,0);
+    if(!p.body.isStatic)Body.setVelocity(p.body,{x:0,y:rule===bouquetRule?-3.4:-2.6});
+    return;
+  }
   if(rule.group===emotionGroup){
     delete p.popElapsed;
     return;
@@ -231,6 +400,13 @@ function finishLabReaction(p,rule){
   const sizes={'🪐':35,'☄':16,'🛸':46,'🌳':42};
   const grow=rule.actor===rule.result && '🐥🐟🐛🍄'.includes(p.kind);
   labResize(p,grow?Math.min(55,p.radius+8):sizes[p.kind]||22);
+  if(isFlutterKind(p.kind)){
+    delete p.popElapsed;
+    Body.setAngle(p.body,0);
+    Body.setAngularVelocity(p.body,0);
+    if(!p.body.isStatic)Body.setVelocity(p.body,{x:0,y:-3.5});
+    return;
+  }
   if(p.kind==='🛸'){
     delete p.popElapsed;
     p.body.collisionFilter.mask=0;
@@ -436,13 +612,14 @@ function drawAngerFuse(p,scaleY){
 }
 // All descendants share one limit and timeline, even if the wave forks.
 function igniteFromWave(p,w,now,dx,dy,d){
-  if(!w.chain.remaining || p.cooldown || (p.kind!=='😡' && p.kind!=='angry'))return false;
-  const fireAt=Math.max(now+angerRelayRule.duration,w.chain.nextBurst);
+  const relay=redFaceRelays.get(p.kind);
+  if(!w.chain.remaining || !relay)return false;
+  const fireAt=Math.max(now+relay.duration,w.chain.nextBurst);
   w.chain.nextBurst=fireAt+210;
   w.chain.remaining--;
   p.sleepRemaining=0;
   p.reaction={
-    rule:{...angerRelayRule,actor:p.kind,duration:fireAt-now},
+    rule:{...relay,actor:p.kind,duration:fireAt-now},
     elapsed:0,chain:w.chain,depth:w.depth+1,
     offset:{x:-dx/d*p.radius,y:-dy/d*p.radius},foodRadius:p.radius*.4
   };
@@ -451,7 +628,8 @@ function igniteFromWave(p,w,now,dx,dy,d){
 function burstAnger(face,now,active){
   const {x,y}=face.body.position;
   const {chain={remaining:4,nextBurst:0},depth=0}=active;
-  const strength=.82**depth;
+  const heat=redFaceRelays.get(active.rule.actor)===heatRelayRule;
+  const strength=.82**depth*(heat ? .6 : 1);
   const r=face.radius*Math.sqrt(strength);
   const range=Math.max(width*.47,22*19)*strength;
   world.remove(face);
@@ -585,8 +763,95 @@ function advanceAngerWaves(now){
     return true;
   });
 }
+function crawlToLeaf(p,list,now){
+  const b=p.body,{x,y}=b.position;
+  if(p.rod||p.vortex||p.orbit||p.wet||y+p.radius<height-3||Math.abs(b.velocity.y)>1.2)return;
+  let dx=Infinity;
+  for(const leaf of list){
+    if(leaf.kind!=='🍃'||leaf.reaction||leaf.lift||leaf.vortex||!pieces.has(leaf.body.id))continue;
+    const distance=leaf.body.position.x-x;
+    if(Math.abs(distance)<Math.abs(dx))dx=distance;
+  }
+  if(!Number.isFinite(dx))return;
+  const speed=.86+.24*Math.sin(now*.008+b.id);
+  const goal=Math.max(-speed,Math.min(speed,dx*.045));
+  if(Math.abs(dx)>3)p.crawlRight=dx>0;
+  Body.setVelocity(b,{x:b.velocity.x*.64+goal*.36,y:b.velocity.y});
+  Body.setAngularVelocity(b,0);
+  Body.setAngle(b,Math.atan2(Math.sin(b.angle),Math.cos(b.angle))*.78);
+}
+const butterflyLifetime=60000;
+function butterflyVisit(p,list,now){
+  if(p.kind!=='🦋'||!hasLab(2)||p.pollination==='done'||now-p.born>=butterflyLifetime-2300||
+    p.reaction||p.sleepRemaining||p.vortex||p.lift||hydro.ice?.trapped.has(p.body.id)||
+    (drag?.body===p.body&&!preview.hidden))return;
+  const carrying=p.pollination==='carrying';
+  if(carrying && !reducedMotion.matches && now>=(p.nextDust??0)){
+    const trail=p.pollenTrail??=[];
+    trail.push({...p.body.position,time:now});
+    if(trail.length>12)trail.shift();
+    p.nextDust=now+50;
+  }
+  if(now<p.perchedUntil){
+    const flower=pieces.get(p.perchId);
+    if(flower&&!flower.reaction&&!flower.closed&&!flower.vortex&&
+       Math.hypot(flower.body.position.x-p.body.position.x,flower.body.position.y-p.body.position.y)<p.radius+flower.radius+28)return flower;
+  }
+  const {x,y}=p.body.position;
+  let target,nearest=310;
+  for(const q of list){
+    if(carrying ? q.kind!=='🌳' : !['🌷','🌻','tulip'].includes(q.kind))continue;
+    if(q.reaction||q.closed||q.vortex||q.lift||!pieces.has(q.body.id)||
+      hydro.ice?.trapped.has(q.body.id)||(q.body===drag?.body&&!preview.hidden))continue;
+    const gap=Math.hypot(q.body.position.x-x,q.body.position.y-y)-q.radius-p.radius;
+    if(gap<nearest){target=q;nearest=gap}
+  }
+  if(!target||nearest>7)return target;
+  if(!carrying){
+    p.pollination='carrying';
+    p.perchId=target.body.id;
+    p.perchedUntil=now+520;
+    target.pollen=now;
+    announceReaction(pollenRules[target.kind==='🌻'?1:0],p.kind);
+    return target;
+  }
+  if(dropFromTree(target,'🍎',pollinateRule)){
+    p.pollination='done';
+    target.pollen=now;
+    p.heading=x<width/2?1:-1;
+  }
+}
+function flyButterfly(p,now,target){
+  const b=p.body,{x,y}=b.position;
+  const age=now-p.born, t=age/1000;
+  const phase=b.id*2.4, slow=reducedMotion.matches;
+  if(!p.heading||x<60||x>width-60)p.heading=x<width/2?1:-1;
+  const exit=foodEase(age,butterflyLifetime-2300,butterflyLifetime-1450);
+  if(exit>0)b.collisionFilter.mask=0;
+  let vx=p.heading*(slow?.85:1.55+.86*Math.sin(t*1.7+phase))+
+    (slow?0:.64*Math.sin(t*3.1+phase));
+  const altitude=height*(.4+.18*Math.sin(t*1.12+phase)+.09*Math.sin(t*2.3));
+  const bob=slow?0:12*Math.sin(t*7+phase);
+  let vy=Math.max(-3.6,Math.min(2.8,(altitude+bob-y)*.056));
+  if(target){
+    const dx=target.body.position.x-x;
+    // Fly up out of the flowers, then settle just above the next blossom or crown.
+    const arc=Math.min(90,Math.abs(dx)*.6);
+    const top=target.body.position.y-target.radius-p.radius;
+    const rest=top>p.radius?top-2:target.body.position.y+target.radius+p.radius+2;
+    const aim=Math.max(p.radius,rest-arc+bob*.22);
+    vx=Math.max(-2.7,Math.min(2.7,dx*.055));
+    vy=Math.max(-3.6,Math.min(3,(aim-y)*.068));
+  }
+  // Steer gradually between wing beats, cancelling one simulation step of gravity.
+  Body.setVelocity(b,{x:b.velocity.x*.87+.13*vx,y:b.velocity.y*.81+.19*(vy*(1-exit)-6*exit)-.28});
+  Body.setAngularVelocity(b,0);
+  const bank=vx*.12+(slow?0:.07*Math.sin(t*5+phase));
+  Body.setAngle(b,b.angle*.87+bank*.13);
+}
 function stepLab(now){
   advanceAngerWaves(now);
+  if(bouquetGroups.some(hasLab))gatherBouquets();
   const list=[...pieces.values()];
   const free=p=>pieces.has(p.body.id)&&!p.reaction&&!p.body.isStatic;
   const galaxy=galaxyActive();
@@ -601,29 +866,41 @@ function stepLab(now){
     Matter.Vector.magnitude(Matter.Vector.sub(q.body.position,p.body.position))<limit);
   for(const p of list){
     const {body,kind:k,radius:r}=p;
+    if(isFlutterKind(k)){
+      p.born??=now;
+      if(now-p.born>=butterflyLifetime || body.position.y < -r){
+        hydro.ice?.trapped.delete(body.id);
+        world.remove(p);
+        continue;
+      }
+      // A held butterfly can collect or deliver pollen without steering the drag.
+      if(body===drag?.body)butterflyVisit(p,list,now);
+    }
     if(k==='🕳'){
       if(!p.hole)pinHole(p);
       stepHole(p,list,now);
       continue;
     }
+    if(p.puff && (!body.isStatic||body===drag?.body))stepPuffer(p,now,pool);
     if(!free(p)||p.sleepRemaining||p.reaction?.rule.effect==="sleep"){p.orbit=null;p.altitude=undefined;continue}
     if(p.sharkPass){
       if(!hydro.ice?.solid)advanceSharkPass(p,pool,now);
       continue;
-    }
-    if(hasLab(1) && k==='🌳' && r<40 && !p.grown){
-      p.grown=true;labResize(p,42);p.popElapsed=60;
     }
     const {x,y}=body.position;
     const age=now-(p.born??=now);
     const phase=body.id+now*.003;
     const move=(vx,vy)=>Body.setVelocity(body,{x:vx,y:vy});
     if(k==='🫧' && hasStandingWater() && !hydro.ice?.solid && !p.lift){
-      if(y+r<pool.surface(x)||y<=r+1){
-        world.remove(p);
-      }else{
-        move(.6*Math.sin(phase*2),-2.15+.24*Math.cos(phase));
-        Body.setAngularVelocity(body,.012*Math.sin(phase));
+      const surface=waterline(pool,x,now);
+      if(y+r>=surface-3){
+        const target=Math.max(r+1,Math.min(height-r-1,surface-r*.12+2*Math.sin(phase)));
+        const depth=y-target;
+        if(depth<r*.65)p.surfaceSince??=now;
+        const rising=foodEase(depth,0,r*2);
+        const speed=Math.max(-2.3,Math.min(2.3,depth*.09));
+        move((.16+.48*rising)*Math.sin(phase*1.6),-speed-.28);
+        Body.setAngularVelocity(body,.012*rising*Math.sin(phase));
       }
       continue;
     }
@@ -639,6 +916,10 @@ function stepLab(now){
       continue;
     }
     if(p.lift)continue;
+    if(isFlutterKind(k)){
+      if(!p.vortex)flyButterfly(p,now,butterflyVisit(p,list,now));
+      continue;
+    }
     if(k==='☄'){
       recordCometTrail(p,now);
       if(x<r+4||x>width-r-4||y<r+4||y>height-r-4){
@@ -666,11 +947,7 @@ function stepLab(now){
       continue;
     }
     labWaterMotion(p,now,pool);
-    if(hasLab(1)) gardenStep(p,now);
-    if(!hasLab(1) && k==='🌳' && y>height-r-5 && now>p.nextFruit && pieces.size<45){
-      const fruit=world.spawn(x,y-r-24,Math.random()<.7?'🍎':'🍃');
-      Body.setVelocity(fruit.body,{x:Math.random()*9-4.5,y:-7});p.nextFruit=now+5500;
-    }
+    if(hasLab(1)) gardenStep(p);
     if(k==='🌻'){
       const sun=near(p,'☀',width);
       if(sun){
@@ -680,19 +957,20 @@ function stepLab(now){
         Body.setAngularVelocity(body,0);
       }
     }
-    if(k==='🐝'||k==='🐛'){
-      const target=near(p,k==='🐝'?'🌷🌻':'🍃',width);
+    if(hasLab(2)&&(k==='🐛'||k==='caterpillar'))crawlToLeaf(p,list,now);
+    if(k==='🐝'){
+      const target=near(p,'🌷🌻',width);
       if(target){
         const d=Matter.Vector.sub(target.body.position,body.position);
         move(Math.sign(d.x)*Math.min(3,Math.abs(d.x)*.13),Math.max(-4,Math.min(4,d.y*.09))-.28);
-      }else if(k==='🐝')move(1.7*Math.sin(phase),Math.cos(phase)-.28);
+      }else move(1.7*Math.sin(phase),Math.cos(phase)-.28);
     }
     if('🍁🍂🍃'.includes(k)&&!p.wet&&y<height-r-4)move(1.3*Math.sin(phase),1.1);
   }
 }
-const labSinkers=new Set([...'🐚🪸💩🪨🌳🌲🌴🌵🪾🪴🌿🍄💧🪷']);
+const labSinkers=new Set([...'🐚🪸💩🪨🌳🌲🌴🌵🪾🪴🌿🍄💧']);
 function labFloats(kind){
-  return !isSmallFish(kind) && kind!=='🦈' && kind!=='🫧' && !labSinkers.has(kind);
+  return !isSmallFish(kind) && kind!=='🐡' && kind!=='🦈' && kind!=='🫧' && !labSinkers.has(kind);
 }
 function drawSeaEffects(now,sy){
   for(const c of hydro.cleanups??[]){
@@ -746,7 +1024,7 @@ function advanceSharkPass(shark,pool,now){
   pass.elapsed+=step;
   const surface=pool.surface(x);
   const depth=height-surface;
-  const cruise=surface+depth*(pass.lane+.065*Math.sin(pass.elapsed*.003));
+  const cruise=surface+depth*pass.lane+Math.min(10,depth*.035)*Math.sin(pass.elapsed*.0016);
   const ready=pass.elapsed>=1150;
   const prey=ready && !pass.fed &&  pass.elapsed<6200 && sharkPrey(shark,pool,now);
   let speed=shark.meal?65:!ready?125:prey?285:215;
@@ -762,12 +1040,13 @@ function advanceSharkPass(shark,pool,now){
     }
   }
   const target=Math.min(height-r,Math.max(surface+r*.46,prey?prey.body.position.y:cruise));
-  const dy=Math.max(-3.8,Math.min(3.8,(target-y)*.105));
+  const maxRise=prey?3.8:1.45;
+  const dy=Math.max(-maxRise,Math.min(maxRise,(target-y)*(prey ? .105 : .052)));
   const nextX=x+dir*speed*step/1000;
   Body.setPosition(body,{x:nextX,y:y+dy});
   Body.setVelocity(body,{x:0,y:-.28});
   Body.setAngularVelocity(body,0);
-  const tilt=-dy*.095+.045*Math.sin(pass.elapsed*.008);
+  const tilt=-dy*.095+.014*Math.sin(pass.elapsed*.004);
   Body.setAngle(body,body.angle+(tilt-body.angle)*.17);
   if(dir>0 ? nextX>width+r+3 : nextX<-r-3)world.remove(shark);
 }
@@ -862,7 +1141,6 @@ function labWaterMotion(p,now,pool){
   const {x,y}=body.position;
   const surface=waterline(pool,x,now);
   const depth=height-surface;
-  const phase=now*.002+body.id;
   if(k==='😭' && !(p.tear>now)){
     p.tear=now+1050;
     for(const side of [-1,1]) {
@@ -877,20 +1155,8 @@ function labWaterMotion(p,now,pool){
   }
   p.wet=wet;
   if(!wet)return;
-  if(k==='🥀'){p.kind='🌷';p.popElapsed=0}
-  if(k==='🪷'){
-    const target=surface-r*.28;
-    Body.setVelocity(body,{x:.45*Math.sin(phase),y:Math.max(-3,Math.min(3,(target-y)*.12))-.28});
-    Body.setAngle(body,.08*Math.sin(phase));Body.setAngularVelocity(body,0);
-  }
-  if(!isSmallFish(k) || hydro.ice?.solid || y<surface || depth<2*r)return;
-  if(!p.direction||x<r+10||x>width-r-10)p.direction=x<width/2?1:-1;
-  const target=surface+r+(depth-2*r)*(.5+.415*Math.sin(phase*.71));
-  const vy=Math.max(-2.6,Math.min(2.6,(target-y)*.065));
-  Body.setVelocity(body,{x:p.direction*1.85*(1+.22*Math.sin(phase*2)),y:vy-.28});
-  Body.setAngle(body,p.direction*vy*.07+.06*Math.sin(phase*3));
-  Body.setAngularVelocity(body,0);
-  if(!reducedMotion.matches && !(p.breathe>now) && hydro.spray.length<90){
+  if((!isSmallFish(k) && k!=='🐡') || hydro.ice?.solid || y<surface || depth<2*r)return;
+  if(p.direction && !reducedMotion.matches && !(p.breathe>now) && hydro.spray.length<90){
     p.breathe=now+640+Math.random()*970;
     const x0=x+p.direction*.65*r;
     hydro.spray.push({x0,x:x0,y0:y,y,start:now,speed:85+Math.random()*55});
@@ -957,7 +1223,7 @@ function drawLab(){
     const {x,y}=p.body.position;
     ctx.save();
     if(hasLab(0)) paintGravity(p,now);
-    if(hasLab(1)) paintGarden(p,now);
+    if(hasLab(1)||hasLab(2)) paintGarden(p,now);
     if(p.load){
       const q=p.load.body.position;
       ctx.strokeStyle='#bb977d';ctx.lineWidth=1.5;ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(q.x,q.y);ctx.stroke();
@@ -966,6 +1232,37 @@ function drawLab(){
   }
 }
 
+function drawBreadBite(piece,t,scaleY){
+  const {radius:r,body,kind,reaction:{rule,foodRadius,offset}}=piece;
+  const pull=foodEase(t,0,.48),first=foodEase(t,.34,.49),last=foodEase(t,.53,.69);
+  const reveal=foodEase(t,.55,.76);
+  const pulse=(a,b)=>reducedMotion.matches?0:Math.sin(Math.PI*foodEase(t,a,b));
+  const size=r*(1-.08*pulse(.29,.5)-.06*pulse(.5,.67)+.16*pulse(.66,1));
+  ctx.rotate(body.angle);
+  stamp(kind,size,size,1-reveal);
+  stamp(rule.result,size,size,reveal);
+  // Work in the rotated face's coordinates so the food reaches the mouth even upside down.
+  const from=Matter.Vector.rotate({x:offset.x,y:offset.y/scaleY},-body.angle);
+  const mouth=size*.38;
+  if(last<1){
+    ctx.save();
+    ctx.translate(from.x*(1-pull),from.y*(1-pull)+mouth*pull-r*.4*pulse(0,.48));
+    ctx.rotate(-body.angle*(1-pull)+.2*pulse(.08,.54));
+    stamp(rule.ingredient,foodRadius*(1-.27*pull-.29*first-.44*last));
+    ctx.restore();
+  }
+  if(reducedMotion.matches)return;
+  for(const start of [.39,.58]){
+    const u=foodEase(t,start,start+.32);
+    if(!u||u===1)continue;
+    for(let i=0;i<6;i++){
+      const side=i%2?1:-1;
+      const x=side*r*(.18+u*(.75+.12*i));
+      const y=mouth+r*(u*u*1.65-u*(.95+.42*(i%3)));
+      weatherDot(x,y,2.5*(1-u),i%3?'#d98a39':'#ffe59c');
+    }
+  }
+}
 function drawBreadFusion(piece,t){
   const {radius:r,body,reaction:{rule,offset,foodRadius}}=piece;
   const lift=foodEase(t,0,.36),land=foodEase(t,.35,.61);
@@ -1077,9 +1374,146 @@ function drawSaucerExits(scaleY){
     ctx.restore();
   }
 }
+function drawAppleMeal(piece,t,scaleY){
+  const {body,kind,radius:r,crawlRight,reaction:{offset,foodRadius}}=piece;
+  const side=crawlRight?1:-1, approach=foodEase(t,0,.23);
+  const chew=Math.max(0,t-.18)/.82*4;
+  const bite=Math.floor(chew)+foodEase(chew%1,.26,.76);
+  const size=foodRadius*Math.max(0,1-bite*.25);
+  const bob=reducedMotion.matches?0:Math.sin(Math.PI*(chew%1))**2;
+  const turn=body.angle*(1-approach);
+  ctx.save();
+  ctx.translate(offset.x*(1-approach)+side*(r*.68+size*.8)*approach,
+    offset.y*(1-approach)/scaleY-r*.34*approach);
+  ctx.rotate(-side*.13*bob);
+  if(size>.1)stamp('🍎',size);
+  ctx.restore();
+  ctx.save();
+  ctx.translate(side*3*bob,-1.5*bob);
+  ctx.rotate(turn+side*.085*bob);
+  if(crawlRight)ctx.scale(-1,1);
+  const red=piece.appleFed?1:foodEase(t,.35,1);
+  ctx.filter='hue-rotate('+56*red+'deg) saturate('+(1+.2*red)+')';
+  stamp(kind,r);
+  ctx.restore();
+}
+// Fold the wings around a fixed central strip of the original Twemoji artwork.
+function drawButterfly(r,age,kind){
+  if(reducedMotion.matches){stamp(kind,r);return}
+  const beat=age*.022+.46*Math.sin(age*.004);
+  const bow=kind==='🎀';
+  const span=1-(bow?.25:.56)*((1-Math.cos(beat))*.5)**1.35;
+  const hinge=(bow?.18:.095)*r;
+  for(const side of [-1,1]){
+    ctx.save();
+    ctx.translate(side*hinge,0);ctx.scale(span,1);ctx.translate(-side*hinge,0);
+    ctx.beginPath();ctx.rect(side<0?-r:hinge,-r,r-hinge,2*r);ctx.clip();
+    stamp(kind,r);
+    ctx.restore();
+  }
+  ctx.save();ctx.beginPath();ctx.rect(-hinge-.4,-r,2*hinge+.8,2*r);ctx.clip();
+  stamp(kind,r);ctx.restore();
+}
+function drawMetamorphosis(piece,t,scaleY){
+  const {body,radius:r,reaction}=piece;
+  const {offset,foodRadius,rule,wormAngle,faceRight}=reaction;
+  const hide=foodEase(t,0,.32), open=foodEase(t,.74,1);
+  // Draw the caterpillar first so it slips underneath the leaf.
+  if(hide<1){
+    ctx.save();
+    ctx.translate(offset.x*(1-hide),offset.y*(1-hide)/scaleY);
+    ctx.rotate(wormAngle*(1-hide));
+    if(faceRight)ctx.scale(-1,1);
+    if(rule.result==='🎀')ctx.filter=appleTint;
+    const size=foodRadius*(1-.52*hide);
+    stamp(rule.ingredient,size,size,1-foodEase(t,.18,.32));
+    ctx.restore();
+  }
+  const shakeAt=start=>{
+    const u=foodEase(t,start,start+.155);
+    return Math.sin(2*Math.PI*u)*Math.sin(Math.PI*u);
+  };
+  const shake=reducedMotion.matches?0:shakeAt(.36)+shakeAt(.55);
+  const leafSize=r*(1+.28*hide)*(1-.6*open);
+  ctx.save();
+  ctx.translate(shake*r*.2,0);
+  ctx.rotate(body.angle+.24*shake);
+  stamp('🍃',leafSize,leafSize,1-open);
+  ctx.restore();
+  if(open>0){
+    ctx.save();
+    ctx.globalAlpha*=foodEase(t,.74,.9);
+    drawButterfly(r*(open+.17*Math.sin(open*Math.PI)),(t-1)*rule.duration,rule.result);
+    ctx.restore();
+  }
+}
+function drawBouquet(piece,t,scaleY){
+  const pull=foodEase(t,0,.66),wrap=foodEase(t,.53,.88);
+  const lift=reducedMotion.matches?0:14*Math.sin(Math.PI*t);
+  ctx.translate(0,-lift);
+  for(const [i,flower] of piece.reaction.flowers.entries()){
+    const side=i-1;
+    ctx.save();
+    ctx.translate(flower.dx*(1-pull)+side*13*pull,flower.dy*(1-pull)/scaleY+Math.abs(side)*4*pull);
+    ctx.rotate(flower.angle*(1-pull)+side*.48*pull);
+    const r=flower.radius*(1-.43*pull);
+    stamp(flower.kind,r,r,1-wrap);
+    ctx.restore();
+  }
+  const r=bouquetRadius*(.67+.33*wrap+.16*Math.sin(Math.PI*wrap));
+  stamp('💐',r,r,wrap);
+}
+function drawFlowerGift(piece,t,scaleY){
+  const {radius:r,body,kind,reaction:{rule,offset,foodRadius}}=piece;
+  const offer=foodEase(t,0,.58),joy=foodEase(t,.38,.73);
+  const pulse=Math.sin(Math.PI*joy);
+  ctx.save();
+  ctx.rotate(body.angle*(1-joy));
+  const size=r*(1+.15*pulse);
+  stamp(kind,size,size,1-joy);
+  stamp(rule.result,size,size,joy);
+  ctx.restore();
+  const fade=foodEase(t,.43,.82),side=offset.x<0?-1:1;
+  ctx.save();
+  ctx.translate(offset.x*(1-offer)+side*r*.65*offer,offset.y*(1-offer)/scaleY+r*.35*offer-12*Math.sin(Math.PI*offer));
+  ctx.rotate(side*.32*offer);
+  const bunch=foodRadius*(1-.68*fade);
+  stamp('💐',bunch,bunch,1-fade);
+  ctx.restore();
+  if(!reducedMotion.matches)for(const side of [-1,1]){
+    const u=foodEase(t,side<0?.44:.53,1);
+    ctx.save();
+    ctx.translate(side*r*(.75+.44*u),-r*(.5+1.08*u));
+    ctx.rotate(side*u*.4);
+    stamp('❤',r*.29,r*.29,Math.sin(Math.PI*u));
+    ctx.restore();
+  }
+}
+// Clip the three circles from Twemoji's 36-unit viewBox. The same body stays
+// selectable throughout the merge and still counts as exactly one ingredient.
+const bubbleCircles=[[0,11,6],[11,0,7],[-7.5,-6.5,10.5]];
+function drawSurfaceBubble(radius,since){
+  const t=reducedMotion.matches?1:foodEase(physics.timing.timestamp-since,0,390);
+  for(const [dx,dy,r] of bubbleCircles){
+    const size=radius*(r/18*(1-t)+(r===10.5 ? .93*t+.07*Math.sin(t*Math.PI) : 0));
+    if(size<.1)continue;
+    ctx.save();
+    ctx.translate(dx*radius/18*(1-t),dy*radius/18*(1-t));
+    ctx.beginPath();
+    ctx.arc(0,0,size,0,Math.PI*2);
+    ctx.clip();
+    const unit=size/r;
+    ctx.translate(-dx*unit,-dy*unit);
+    stamp('🫧',18*unit);
+    ctx.restore();
+  }
+}
 function drawLabFusion(piece,t,scaleY=1){
   const {body,radius,reaction}=piece;
   const {rule,offset,foodRadius}=reaction;
+  if(rule===bouquetRule)return drawBouquet(piece,t,scaleY);
+  if(rule.ingredient==='💐')return drawFlowerGift(piece,t,scaleY);
+  if(isFlutterKind(rule.result))return drawMetamorphosis(piece,t,scaleY);
   if(rule.group===emotionGroup){
     const pull=foodEase(t,0,.6), reveal=foodEase(t,.35,.73);
     ctx.save();
@@ -1120,7 +1554,10 @@ function drawLabFusion(piece,t,scaleY=1){
   ctx.save();
   ctx.translate(offset.x*(1-pull),offset.y*(1-pull)-20*Math.sin(Math.PI*pull));
   ctx.rotate(.55*Math.sin(Math.PI*pull));
-  if(!reaction.fromRain)stamp(rule.ingredient,foodRadius*(1-.65*pull),foodRadius*(1-.65*pull),1-reveal);
+  if(reaction.surfaceSince!==undefined){
+    ctx.globalAlpha*=1-reveal;
+    drawSurfaceBubble(foodRadius*(1-.65*pull),reaction.surfaceSince);
+  }else if(!reaction.fromRain)stamp(rule.ingredient,foodRadius*(1-.65*pull),foodRadius*(1-.65*pull),1-reveal);
   ctx.restore();
   if(rule.result==='🕳'){
     const r=29.4*reveal;
@@ -1407,7 +1844,109 @@ function paintGravity(p,now){
 
 }
 
-const gardenFlowers=new Set([...'🌷🌻🌹🌸🪷','tulip']);
+// Keep the shower on the simulation clock and out of the physics world.
+function startBlossomRain(a,b){
+  const start=physics.timing.timestamp;
+  const x=(a.body.position.x+b.body.position.x)/2;
+  const y=(a.body.position.y+b.body.position.y)/2;
+  const still=reducedMotion.matches;
+  const showers=reactions.blossomRain??=[];
+  const sources=[a,b].map(p=>({...p.body.position,angle:p.body.angle,kind:p.kind,r:p.radius}));
+  // Nearby contacts each have a local bloom, but share the falling curtain.
+  const fresh=!showers.some(s=>s.fall.length && start-s.start<2200);
+  const burst=Array.from({length:still?0:12},(_,i)=>({
+    angle:(i+Math.random()*.6)*Math.PI/6,
+    reach:54+Math.random()*100, r:5+Math.random()*6, whole:i%3===0
+  }));
+  const count=still?16:88;
+  const fall=Array.from({length:fresh?count:0},(_,i)=>{
+    const z=Math.random(), whole=i%4===0;
+    return {whole,r:(whole?10:4)+z*(whole?11:6),
+      x:(i+Math.random())/count*(width+140)-70,
+      delay:still?0:Math.random()*2300, life:still?1700:5200-z*1700,
+      phase:Math.random()*Math.PI*2, spin:(Math.random()-.5)*5,
+      drift:60+Math.random()*100, opacity:.29+z*.38};
+  });
+  showers.push({start,x,y,sources,burst,fall,still});
+}
+function drawBlossom(x,y,r,angle,opacity,whole,scaleY){
+  if(opacity<=0 || x<-r || x>width+r)return;
+  ctx.save();
+  ctx.translate(x,y);ctx.scale(1,scaleY);ctx.rotate(angle);
+  if(whole)stamp('🌸',r,r,opacity);
+  else{
+    // Isolate the notched top petal of the original Twemoji blossom.
+    ctx.scale(r/7,r/7);
+    ctx.beginPath();ctx.moveTo(-6,-7);ctx.lineTo(6,-7);ctx.lineTo(6,1);
+    ctx.quadraticCurveTo(5,5,0,7);ctx.quadraticCurveTo(-5,5,-6,1);
+    ctx.closePath();ctx.clip();
+    ctx.translate(0,11);stamp('🌸',18,18,opacity);
+  }
+  ctx.restore();
+}
+function drawBlossomRain(now,scaleY){
+  const showers=reactions.blossomRain;
+  if(!showers?.length)return;
+  for(const s of showers){
+    const age=now-s.start;
+    const pull=foodEase(age,0,230);
+    if(pull<1)for(const p of s.sources){
+      ctx.save();
+      ctx.translate(p.x+(s.x-p.x)*pull,p.y+(s.y-p.y)*pull);
+      ctx.scale(1,scaleY);ctx.rotate(p.angle);
+      const r=p.r*(1-.55*pull);
+      stamp(p.kind,r,r,1-pull);ctx.restore();
+    }
+    if(age<1150)for(const p of s.burst){
+      const t=age/1150, reach=p.reach*(1-(1-t)**3);
+      drawBlossom(s.x+reach*Math.cos(p.angle),s.y+reach*Math.sin(p.angle)-115*t+92*t*t,
+        p.r,p.angle+2*t,.7*foodEase(t,0,.13)*(1-foodEase(t,.36,1)),p.whole,scaleY);
+    }
+    for(const p of s.fall){
+      const t=(age-p.delay)/p.life;
+      if(t<0||t>1)continue;
+      const phase=p.phase+11*t;
+      const wind=p.drift*t+34*Math.sin(age*.0014)+22*Math.sin(phase);
+      const x=s.still?Math.min(width-15,Math.max(15,p.x)):p.x+wind;
+      const y=s.still?height*(.5+.4*Math.cos(p.phase)):-22+(height+44)*t+9*Math.sin(phase*1.5);
+      const angle=s.still?p.phase:p.phase+p.spin*t+.55*Math.sin(phase);
+      const alpha=p.opacity*foodEase(t,0,.12)*(1-foodEase(t,.74,1));
+      drawBlossom(x,y,p.r,angle,alpha,p.whole,scaleY);
+    }
+  }
+  reactions.blossomRain=showers.filter(s=>now-s.start<1150 || s.fall.some(p=>now-s.start<p.delay+p.life));
+}
+// A connected trio also covers a row of flowers resting on the floor.
+function gatherBouquets(){
+  if(pieces.size<3)return;
+  const flowers=[];
+  for(const p of pieces.values()){
+    if(!bouquetFlowers.has(p.kind)||p.reaction||p.cooldown||p.lift||p.vortex||p.orbit||
+      hydro?.ice?.trapped.has(p.body.id)||(p.body.isStatic&&p.body!==drag?.body)||
+      (p.body===drag?.body&&!preview.hidden))continue;
+    flowers.push(p);
+  }
+  if(flowers.length<3)return;
+  const free=p=>!p.reaction&&pieces.has(p.body.id);
+  for(const center of flowers){
+    if(!free(center))continue;
+    const {x,y}=center.body.position;
+    const gap=p=>Math.hypot(p.body.position.x-x,p.body.position.y-y)-center.radius-p.radius;
+    const near=flowers.filter(p=>p!==center&&free(p)&&gap(p)<=13);
+    if(near.length<2)continue;
+    near.sort((a,b)=>gap(a)-gap(b));
+    const trio=[center,near[0],near[1]];
+    if(trio.some(p=>p.body===drag?.body))releaseDrag();
+    const parts=trio.map(p=>({kind:p.kind,dx:p.body.position.x-x,dy:p.body.position.y-y,
+      radius:p.radius,angle:p.body.angle})).sort((a,b)=>a.dx-b.dx);
+    center.reaction={rule:bouquetRule,elapsed:0,flowers:parts};
+    Body.setAngularVelocity(center.body,0);
+    Body.setVelocity(center.body,{x:0,y:0});
+    world.remove(near[0]);
+    world.remove(near[1]);
+  }
+}
+const gardenFlowers=new Set(bouquetFlowers);
 function tapGarden(p){
   if(gardenFlowers.has(p.kind)){
     p.closed=!p.closed;p.popElapsed=0;p.pollen=physics.timing.timestamp;
@@ -1425,14 +1964,9 @@ function gardenGestures(now){
     drag.velocity.y-=3;
   }
 }
-function gardenStep(p,now){
+function gardenStep(p){
   const {body,kind:k,radius:r}=p;
   const {y}=body.position;
-  const rain=reactions.weather?.scene;
-  if(k==='🥀' && rain?.kind==='rain_cloud' && !rain.hits.has(body.id) && rain.age>400+(body.id%7)*140){
-    rain.hits.add(body.id);
-    p.kind='🌷';p.popElapsed=0;p.pollen=now;labResize(p,22);
-  }
   if(['🌳','🌻','🌱','🌷','🌹','seedling','tulip'].includes(k)&&y>height-r-6){
     p.rooted=true;
     if(k!=='🌻'){
@@ -1442,6 +1976,17 @@ function gardenStep(p,now){
   }
 }
 function paintGarden(p,now){
+  if(p.pollenTrail && !reducedMotion.matches){
+    for(const mote of p.pollenTrail){
+      const u=(now-mote.time)/640;
+      if(u>=1)continue;
+      const phase=mote.time*.045;
+      const x=mote.x+(6+u*12)*Math.sin(phase);
+      const y=mote.y+12+u*26+5*Math.cos(phase);
+      weatherDot(x,y,3.3*(1-u),'#ffcf52');
+      weatherDot(x+7,y-4,2.2*(1-u),'#ffe99e');
+    }
+  }
   const age=now-p.pollen;
   if(age<720){
     const {x,y}=p.body.position;

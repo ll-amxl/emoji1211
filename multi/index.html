@@ -27,7 +27,12 @@ canvas { display: block; width: 100%; height: 100%; }
 .reaction-note img:not(:last-child) { animation: note-merge 1.65s both; }
 .reaction-note img:first-child { --from: -110%; }
 .reaction-note img:nth-child(2) { --from: 10%; }
+.reaction-note.trio { width:27cqw; }
+.reaction-note.trio img:first-child { --from:-165%; }
+.reaction-note.trio img:nth-child(2) { --from:-50%; }
+.reaction-note.trio img:nth-child(3) { --from:65%; }
 .reaction-note img:last-child { animation: note-result 1.65s both; }
+.pollen-icon { filter:drop-shadow(0 0 2px #ffbc20) drop-shadow(0 0 4px #ffe487); }
 @keyframes note-life { 0%,100% { opacity: 0; } 10%,85% { opacity: 1; } }
 @keyframes note-merge {
   0%,28% { opacity: 1; transform: translate(var(--from),-50%); }
@@ -99,6 +104,11 @@ dialog::backdrop { background: #49423248; backdrop-filter: blur(3px); }
 .formula img { width: clamp(25px,7vw,36px); aspect-ratio: 1; object-fit: contain; }
 .formula svg { width: 17px; height: 17px; }
 .formula svg:last-child { width: 30px; height: 30px; }
+.formula.bouquet-formula { gap:clamp(3px,1.2vw,11px); }
+.flower-choice { display:inline-flex; align-items:center; width:clamp(32px,8vw,48px); }
+.formula .flower-choice img { width:55%; }
+.flower-choice img+img { margin-left:-32%; }
+.flower-choice img:nth-child(2) { transform:translateY(-26%); }
 .guide-orbit { width:42px; height:42px; display:grid; place-items:center; position:relative; border:1px dashed #b2a795; border-radius:50%; }
 .guide-orbit img:first-child { width:23px; }
 .guide-orbit img:last-child { position:absolute; top:-6px; width:15px; transform-origin:50% 26px; }
@@ -187,11 +197,17 @@ dialog::backdrop { background: #49423248; backdrop-filter: blur(3px); }
 .refresh-slots svg { width: 54%; }
 .regular-play .refresh-slots { display:none; }
 .dive-controls { display:none; }
-.diving :is(nav,.bin,.lab-pages,.galaxy-close,.reaction-feed) { display:none !important; }
-.diving .dive-controls {
-  display:grid; grid-template-columns:1fr repeat(4,7.2cqw) 1fr; align-items:center;
-  width:100%; gap:1.05cqw;
+.diving .tray-row { position:relative; }
+.diving :is(nav,.bin,.lab-pages,.galaxy-close,.reaction-feed,.refresh-slots) {
+  pointer-events:none; opacity:0; visibility:hidden;
+  transition:opacity .4s ease,visibility 0s .4s;
 }
+.diving .dive-controls {
+  display:grid; position:absolute; inset:0; grid-template-columns:1fr repeat(4,7.2cqw) 1fr; align-items:center;
+  width:100%; gap:1.05cqw;
+  transition:opacity .32s ease;
+}
+.diving.dive-entering .dive-controls { visibility:hidden; opacity:0; pointer-events:none; }
 .dive-controls button {
   width:100%; border-radius:1.6cqw; box-shadow:0 .3cqw #d4cdbd; color:#645d50;
   touch-action:none; user-select:none; -webkit-touch-callout:none;
@@ -363,5 +379,5 @@ dialog::backdrop { background: #49423248; backdrop-filter: blur(3px); }
   </div>
 </dialog>
 </div>
-<script src="matter.min.js"></script><script src="reaction-core.js?v=level-water-1"></script><script src="weather.js?v=sea-flood-1"></script><script src="lab.js?v=ocean-pass-2"></script><script src="ocean-game.js?v=sea-creatures-1"></script><script src="play.js?v=ocean-pass-2"></script>
+<script src="matter.min.js"></script><script src="reaction-core.js?v=bread-meal-1"></script><script src="weather.js?v=tap-1"></script><script src="lab.js?v=pollen-1"></script><script src="ocean-game.js?v=ocean-entry-1"></script><script src="play.js?v=pollen-1"></script>
 </body></html>

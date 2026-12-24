@@ -77,7 +77,7 @@ const derived = {
     plainPumpkin: ['普通南瓜','plain-pumpkin'],
     popcorn: ['爆米花', '1f37f'],
     satisfied: ['满足黄豆', '1f60b'], starstruck: ['星星眼黄豆', '1f929'],
-    roasted: ['烤鸡', '1f357'],
+    roasted: ['烤鸡', '1f357'], chili: ['辣椒', '1f336'],
     heart_eyes_cat: ['爱心眼猫', '1f63b'], smiling: ['微笑脸', '1f60a'], happy: ['开心脸', '1f604'],
     tulip: ['郁金香', '1f337'], rainbow: ['彩虹', '1f308'], broken_heart: ['破碎爱心', '1f494'],
 };
@@ -171,7 +171,11 @@ const feedingPaths={
     '☀':['🥵',face=>['😭','😢'].includes(face)?'😄':null],
     '🍄':['🤮'], '🌙':['😴'], '🍯':['😋'], '🌹':['😍'], '🎈':['🥳']
 };
+// Baked mains follow the roast's two steps, desserts follow popcorn's.
+for(const food of '🥖🥐🥪🍔🍕')feedingPaths[food]=feedingPaths['🍗'];
+for(const food of '🥧🍩')feedingPaths[food]=feedingPaths['🍿'];
 exports.faceStep=(face,item)=>{
+    if(face==='🥵' && (item==='💧'||item==='🥛'))return '😌';
     const path=feedingPaths[item];
     if(!path || face===path[0])return;
     const first=path[1]?.(face);
@@ -179,12 +183,19 @@ exports.faceStep=(face,item)=>{
 };
 const glyph=kind=>String.fromCodePoint(parseInt(artwork[kind][1],16));
 const faceKeys=new Map(yellowFaces.map(kind=>[glyph(kind),kind]));
+exports.yellowFaceGlyphs=[...faceKeys.keys()];
 const feedingRules=[];
 for(const actor of yellowFaces){
-    for(const ingredient of ['ice','snowflake','fire','heart','water','sun','roasted','popcorn']){
+    for(const ingredient of ['ice','snowflake','fire','heart','water','milk','sun','roasted','popcorn']){
         const next=exports.faceStep(glyph(actor),glyph(ingredient));
         if(!next)continue;
         const result=faceKeys.get(next);
+        if(actor==='overheated' && (ingredient==='water'||ingredient==='milk')){
+            const milk=ingredient==='milk';
+            feedingRules.push({actor,ingredient,result,relief:true,effect:milk?'drink':'cool',
+                duration:milk?860:720,name:milk?'热脸喝牛奶恢复平静':'热脸遇水恢复平静'});
+            continue;
+        }
         const effect=ingredient==='fire' ? (actor==='frozen'?'thaw':'temper') :
             ingredient==='ice'||ingredient==='snowflake' ? (result==='frozen'?'freeze':'cool') :
             ingredient==='roasted'||ingredient==='popcorn'?'eat':ingredient==='heart'?'soothe':'brighten';
@@ -638,6 +649,9 @@ class ReactionEngine {
         const offset = matter_js_1.default.Vector.sub(ingredient.body.position, actor.body.position);
         if (ingredient.reaction)
             return;
+        // Keep the colour on this bite, including when it waits in the feeding queue.
+        if (rule.effect==='grow' && ingredient.appleFed)
+            rule={...rule,redWorm:true};
         if (actor.reaction) {
             if (rule.effect !== 'grow' || actor.reaction.rule.effect !== 'grow')
                 return;
@@ -685,7 +699,7 @@ class ReactionEngine {
             actor.sleepRemaining = Math.max(0, actor.sleepRemaining - delta);
         actor.cooldown = Math.max(0, (actor.cooldown ?? 0) - delta);
         const reaction = actor.reaction;
-        if (actor.kind === 'tulip') {
+        if (actor.kind === 'tulip' || actor.kind === '🌷') {
             const { x, y } = actor.body.position;
             const compact = !!actor.retained || (hatchOpen && x >= config_1.trayX && x <= config_1.trayEnd && y > config_1.arena.height / 2);
             const count = actor.reactionCounts?.elongate ?? 0;
@@ -744,8 +758,9 @@ class ReactionEngine {
         if (progress < 1)
             return;
         actor.reaction = undefined;
+        if (rule.redWorm) actor.redWorms=(actor.redWorms||0)+1;
         if (rule.effect === 'roast' || rule.effect === 'pumpkinBurst') {
-            world.burstFood(actor,rule.result);
+            reaction.chiliDrop=world.burstFood(actor,rule.result);
             return;
         }
         if (reaction.becomeSquare)

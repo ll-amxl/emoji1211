@@ -2,6 +2,7 @@
 // The dive runs on the same fixed timestep, with the entire reaction world suspended.
 let oceanGame=null;
 const diveDuration=25;
+const diveEntryDuration=1.55;
 const diveReturnStart=.62;
 const whaleRadius=202;
 const sharkDuration=3.38;
@@ -20,7 +21,7 @@ function installOceanControls(){
   for(const [id,file] of Object.entries({shark:'1f988',tropical:'1f420',whale:'1f433',octopus:'1f419',warning:'26a0'})){
     loadArt('dive-'+id,file);
   }
-  const canSteer=()=>oceanGame && !oceanGame.result && !pausePanel.open && !atlas.open;
+  const canSteer=()=>oceanGame && oceanGame.entry===1 && !oceanGame.result && !pausePanel.open && !atlas.open;
   function input(source,key){
     if(key)diveInputs.set(source,key);
     else diveInputs.delete(source);
@@ -53,10 +54,18 @@ function installOceanControls(){
   window.addEventListener('blur',releaseOceanKeys);
   document.addEventListener('visibilitychange',releaseOceanKeys);
 }
+function startOceanGame(game){
+  station.classList.add('diving','dive-entering');
+  canvas.style.cursor='default';
+  const hearts=document.querySelector('.dive-lives').children;
+  oceanGame={entry:0,time:-.65,lives:hearts.length,invulnerable:0,actors:[],result:null,exit:0,
+    meter:document.querySelector('.dive-time i'),hearts,...game};
+  updateDiveHud();
+}
 function closeOceanGame(){
   if(!oceanGame)return;
   releaseOceanKeys();
-  station.classList.remove('diving');
+  station.classList.remove('diving','dive-entering');
   oceanGame=null;
 }
 function beginOceanReturn(g){
@@ -73,6 +82,8 @@ function beginOceanReturn(g){
     if(flight.products)flight.products=flight.products.filter((p,i)=>i<flight.released || !oceanTrash.has(p.kind));
   }
   hydro.trashCount=0;
+  // A lifted piece of litter must not reappear on the way down.
+  hydro.cleanups=[];
   hydro.floodUntil=0;
   hydro.divePlayed=false;
   hydro.impacts.length=0;
@@ -117,8 +128,6 @@ function stepOceanReturn(g){
 function checkOceanGame(now){
   if(hydro.flood!==1 || hydro.trashCount<5 || hydro.divePlayed || drag || atlas.open || switchingMode)return;
   hydro.divePlayed=true;
-  station.classList.add('diving');
-  canvas.style.cursor='default';
   const player={x:width/2,y:height*.57,vx:0,vy:0};
   const plan=[];
   const kinds=['shark','tropical','whale'];
@@ -135,20 +144,43 @@ function checkOceanGame(now){
   }
   if(Math.random()<.78)plan.push({at:diveRandom(7,18),kind:'octopus'});
   plan.sort((a,b)=>a.at-b.at);
-  const hearts=document.querySelector('.dive-lives').children;
-  oceanGame={player,plan,time:-.65,lives:hearts.length,invulnerable:0,actors:[],shots:[],bubbles:[],
-    result:null,exit:0,trail:0,phase:Math.random()*6.28,nextSharkDir:Math.random()<.5?1:-1,
-    meter:document.querySelector('.dive-time i'),hearts};
-  updateDiveHud();
+  startOceanGame({player,plan,duration:diveDuration,shots:[],bubbles:[],
+    trail:0,phase:Math.random()*6.28,nextSharkDir:Math.random()<.5?1:-1});
 }
 function updateDiveHud(){
   const g=oceanGame;
   for(let i=0;i<g.hearts.length;i++)g.hearts[i].classList.toggle('spent',i>=g.lives);
-  g.meter.style.transform='scaleX('+diveClamp(1-g.time/diveDuration,0,1)+')';
+  g.meter.style.transform='scaleX('+diveClamp(1-g.time/g.duration,0,1)+')';
 }
 function oceanOpacity(){
   const g=oceanGame;
-  return diveEase(g.time,-.65,-.1)*(1-diveEase(g.exit,.28,diveReturnStart+.3));
+  return 1-diveEase(g.exit,.28,diveReturnStart+.3);
+}
+// The suspended world keeps its return positions. Only the drawing drifts.
+function oceanRise(t){
+  return t*t*(1.74-.74*t);
+}
+function driftOceanLayer(u){
+  ctx.translate(0,-(height+96)*oceanRise(u));
+  ctx.globalAlpha*=1-diveEase(u,.54,1);
+}
+function driftOutOfOcean(p,u,sy){
+  const linked=p.rod||p.bait||p.catch||p.load||p.lift||p.orbit||p.kind==='dish';
+  if(linked)return driftOceanLayer(u);
+  const {id,position,velocity}=p.body;
+  const phase=id*2.4;
+  const depth=diveClamp(position.y/height,0,1);
+  const end=.51+.39*depth+.095*Math.sin(phase);
+  const t=diveClamp(u/end,0,1);
+  // Drag damps the velocity the sprite had at the instant the pool filled.
+  const carry=reducedMotion.matches ? 0 : 7*(1-Math.exp(-u*13))*(1-t*t);
+  const drift=reducedMotion.matches ? 0 : 15*Math.sin(t*Math.PI)*Math.sin(phase+3*t);
+  const distance=Math.max(0,position.y)+1.5*p.radius*sy+12;
+  const dx=drift+carry*diveClamp(velocity.x,-4,4);
+  const dy=carry*diveClamp(velocity.y,-3,3)-distance*oceanRise(t);
+  ctx.translate(dx,dy);
+  const nearTop=1-diveEase(depth,0,.38);
+  ctx.globalAlpha*=1-diveEase(t,.54-.34*nearTop,1-.24*nearTop);
 }
 function diveBubbles(x,y,n,speed=55){
   const g=oceanGame;
@@ -258,6 +290,11 @@ function updateDiveActor(a,dt){
 }
 function stepOceanGame(dt){
   const g=oceanGame,p=g.player;
+  if(g.entry<1){
+    g.entry=Math.min(1,g.entry+dt/diveEntryDuration);
+    if(g.entry===1)station.classList.remove('dive-entering');
+    return;
+  }
   for(const b of g.bubbles){
     b.life-=dt;b.x+=b.vx*dt;b.y+=b.vy*dt;b.vy-=60*dt;
   }
@@ -313,32 +350,17 @@ function diveSprite(kind,x,y,r,scaleY,dir=-1,angle=0){
   if(dir>0)ctx.scale(-1,1);
   stamp(kind,r);ctx.restore();
 }
-function drawDiveWater(t){
+function drawDiveWater(t,entry=1){
   const sea=ctx.createLinearGradient(0,0,0,height);
-  sea.addColorStop(0,'#a4dfea');sea.addColorStop(.47,'#7fc6e0');sea.addColorStop(1,'#549ac1');
-  ctx.fillStyle=sea;ctx.fillRect(0,0,width,height);
-  if(reducedMotion.matches)t=0;
+  sea.addColorStop(0,'#9cd9eb');
+  sea.addColorStop(1,'#67adce');
   ctx.save();
-  const light=ctx.createLinearGradient(0,0,0,height*.9);
-  light.addColorStop(0,'#e7ffff36');light.addColorStop(1,'#e7ffff00');
-  ctx.fillStyle=light;
-  for(let i=0;i<7;i++){
-    const x=i*186+Math.sin(t*.45+i)*19;
-    ctx.beginPath();ctx.moveTo(x,-1);ctx.lineTo(x+32+i%3*23,-1);
-    ctx.lineTo(x-25,height);ctx.lineTo(x-183,height);ctx.fill();
-  }
-  for(let i=0;i<32;i++){
-    const y=height+9-(t*(13+i%5*5)+i*81)%(height+24);
-    const x=(53+i*317)%width+Math.sin(t*1.4+i)*9;
-    diveCircle(x,y,1.3+i%6*.7,'#eaffff20','#d6f8fa77',1);
-  }
-  // Distant vegetation stays along the bottom edge, behind the play area.
-  ctx.lineCap='round';
-  for(let i=0;i<24;i++){
-    const x=(i*317)%width,h=15+(i*19)%46;
-    ctx.strokeStyle=i%2?'#277c9c44':'#236f9c33';ctx.lineWidth=6+(i%3)*3;
-    ctx.beginPath();ctx.moveTo(x,height+8);
-    ctx.bezierCurveTo(x-11,height-h*.56,x+9,height-h*.65,x+Math.sin(t*1.5+i)*10,height-h);ctx.stroke();
+  ctx.globalAlpha*=diveEase(entry,0,1);
+  ctx.fillStyle=sea;ctx.fillRect(0,0,width,height);
+  if(!reducedMotion.matches)for(let i=0;i<9;i++){
+    const y=height+8-(t*(11+i%4*4)+i*139)%(height+16);
+    const x=(53+i*367)%width+Math.sin(t*.8+i)*7;
+    diveCircle(x,y,1.6+i%3*.8,'#ecfcff15','#e7fbff55',1);
   }
   ctx.restore();
 }
@@ -365,10 +387,10 @@ function drawDiveInk(a){
   ctx.restore();
 }
 function drawOceanGame(sy){
-  const g=oceanGame,p=g.player;
+  const g=oceanGame;
   ctx.save();
   ctx.globalAlpha=oceanOpacity();
-  drawDiveWater(g.time+1);
+  drawDiveWater(g.time+.65+diveEntryDuration);
   ctx.save();
   ctx.globalAlpha*=1-diveEase(g.exit,0,.34);
   for(const a of g.actors)drawDiveActor(a,sy);
@@ -391,11 +413,20 @@ function drawOceanGame(sy){
     ctx.save();ctx.globalAlpha*=Math.min(1,b.life*3);
     diveCircle(b.x,b.y,b.r,'#ffffff35','#e7ffffc9',1.1);ctx.restore();
   }
-  const {x,y}=p;
+  drawDiveHeart(g,sy);
+  ctx.restore();
+}
+function drawDiveHeart(g,sy){
+  const p=g.player;
+  const reveal=diveEase(g.entry,.74,1);
+  if(!reveal)return;
+  const x=p.x,y=p.y+(reducedMotion.matches?0:18*(1-reveal));
+  ctx.save();
+  ctx.globalAlpha*=reveal;
   const exit=diveEase(g.exit,0,diveReturnStart);
   const hurt=g.invulnerable>0 && !g.result;
   const baseRadius=20+Math.sin(g.time*7)*1.1;
-  let r=baseRadius*(1-.12*exit);
+  let r=baseRadius*(1-.12*exit)*(.82+.18*reveal);
   let angle=p.vx*.00043*(1-exit);
   if(g.result==='win'){
     const upright=diveEase(g.exit,0,.15);

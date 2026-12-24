@@ -134,7 +134,7 @@ function advanceSunshine(scene){
   for(const p of pieces.values()){
     // Keep the existing wake-up fade, including for later naps during this sunny spell.
     if(p.sleepRemaining)p.sleepRemaining=Math.min(p.sleepRemaining,800);
-    const rule=sunshineRules.get(p.kind);
+    const rule=sunshineRules.get(p.kind==='🌷'?'tulip':p.kind);
     if(!rule||p.reaction||p.cooldown||p.body===drag?.body||p.body.isStatic||p.ascent)continue;
     if(rule.effect==='elongate' && p.reactionCounts?.elongate)continue;
     const id=p.body.id;
